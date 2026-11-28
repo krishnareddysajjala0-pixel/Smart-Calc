@@ -1,0 +1,371 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import '../../models/note_models.dart';
+import '../../state/app_controller.dart';
+
+class FilesScreen extends StatefulWidget {
+  final AppController controller;
+  final int initialTab;
+
+  const FilesScreen({
+    super.key,
+    required this.controller,
+    this.initialTab = 0,
+  });
+
+  @override
+  State<FilesScreen> createState() => _FilesScreenState();
+}
+
+class _FilesScreenState extends State<FilesScreen>
+    with SingleTickerProviderStateMixin {
+  late TabController _tabCtrl;
+  String? _activeFolderId;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabCtrl = TabController(
+      length: 3,
+      vsync: this,
+      initialIndex: widget.initialTab.clamp(0, 2),
+    );
+    widget.controller.addListener(_onChanged);
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onChanged);
+    _tabCtrl.dispose();
+    super.dispose();
+  }
+
+  void _onChanged() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _createFolderDialog() async {
+    final ctrl = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('New Folder'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'Folder Name',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('CANCEL')),
+          ElevatedButton(
+              onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+              child: const Text('CREATE')),
+        ],
+      ),
+    );
+    if (name != null && name.isNotEmpty) {
+      await widget.controller.createFolder(name, parentId: _activeFolderId);
+    }
+  }
+
+  Future<void> _showVersionHistory(SavedNoteFile file) async {
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Version History — ${file.title}'),
+        content: SizedBox(
+          width: double.maxFinite,
+          height: 340,
+          child: file.history.isEmpty
+              ? const Center(child: Text('No saved history snapshots yet.'))
+              : ListView.separated(
+                  itemCount: file.history.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  itemBuilder: (_, i) {
+                    final v = file.history[i];
+                    final ts =
+                        DateFormat('yyyy-MM-dd HH:mm:ss').format(v.savedAt);
+                    final preview = v.content
+                        .replaceAll('\n', ' • ')
+                        .trim();
+                    return ListTile(
+                      dense: true,
+                      title: Text(ts,
+                          style: const TextStyle(fontWeight: FontWeight.w600)),
+                      subtitle: Text(
+                        preview.isEmpty ? '(empty)' : preview,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: TextButton(
+                        child: const Text('RESTORE'),
+                        onPressed: () async {
+                          await widget.controller.restoreFileVersion(file, v);
+                          if (ctx.mounted) Navigator.of(ctx).pop();
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                  content: Text('Restored version from $ts')),
+                            );
+                          }
+                        },
+                      ),
+                    );
+                  },
+                ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('CLOSE')),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _renameFileDialog(SavedNoteFile file) async {
+    final ctrl = TextEditingController(text: file.title);
+    final next = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Rename File'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(border: OutlineInputBorder()),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('CANCEL')),
+          ElevatedButton(
+              onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+              child: const Text('RENAME')),
+        ],
+      ),
+    );
+    if (next != null && next.isNotEmpty) {
+      await widget.controller.renameFile(file.id, next);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = widget.controller.settings.activeTheme(
+        MediaQuery.platformBrightnessOf(context) == Brightness.dark);
+
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: Color(theme.actionBarBg),
+        foregroundColor: Color(theme.actionBarText),
+        title: const Text('Files & History'),
+        bottom: TabBar(
+          controller: _tabCtrl,
+          labelColor: Color(theme.actionBarText),
+          unselectedLabelColor: Color(theme.actionBarText).withAlpha(180),
+          indicatorColor: Color(theme.actionBarText),
+          tabs: const [
+            Tab(text: 'Saved Files'),
+            Tab(text: 'Drafts'),
+            Tab(text: 'Trash / Recover'),
+          ],
+        ),
+      ),
+      floatingActionButton: _tabCtrl.index == 0
+          ? FloatingActionButton(
+              backgroundColor: Color(theme.actionBarBg),
+              foregroundColor: Color(theme.actionBarText),
+              onPressed: _createFolderDialog,
+              tooltip: 'New Folder',
+              child: const Icon(Icons.create_new_folder),
+            )
+          : null,
+      body: SafeArea(
+        top: false,
+        child: TabBarView(
+          controller: _tabCtrl,
+          children: [
+            _buildSavedFilesTab(),
+            _buildDraftsTab(),
+            _buildTrashTab(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSavedFilesTab() {
+    final childFolders = widget.controller.folders
+        .where((f) => f.parentId == _activeFolderId)
+        .toList();
+    final files = widget.controller.activeFiles
+        .where((f) => f.folderId == _activeFolderId)
+        .toList();
+
+    NoteFolder? currentFolder;
+    if (_activeFolderId != null) {
+      for (final f in widget.controller.folders) {
+        if (f.id == _activeFolderId) currentFolder = f;
+      }
+    }
+
+    return Column(
+      children: [
+        if (_activeFolderId != null)
+          Material(
+            color: Colors.grey.shade100,
+            child: ListTile(
+              dense: true,
+              leading: const Icon(Icons.arrow_upward),
+              title: Text('Folder: ${currentFolder?.name ?? ''}'),
+              subtitle: const Text('Tap to go up'),
+              onTap: () =>
+                  setState(() => _activeFolderId = currentFolder?.parentId),
+            ),
+          ),
+        Expanded(
+          child: (childFolders.isEmpty && files.isEmpty)
+              ? const Center(
+                  child: Text('No saved files or folders here yet.'),
+                )
+              : ListView(
+                  children: [
+                    ...childFolders.map(
+                      (folder) => ListTile(
+                        leading: const Icon(Icons.folder,
+                            color: Color(0xFF3949AB)),
+                        title: Text(folder.name,
+                            style: const TextStyle(fontWeight: FontWeight.w500)),
+                        subtitle: Text(
+                          '${widget.controller.activeFiles.where((f) => f.folderId == folder.id).length} files',
+                        ),
+                        onTap: () => setState(() => _activeFolderId = folder.id),
+                        trailing: PopupMenuButton<String>(
+                          onSelected: (act) async {
+                            if (act == 'copy') {
+                              await widget.controller.copyFolder(folder);
+                              if (mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                      content: Text(
+                                          'Copied folder "${folder.name}"')),
+                                );
+                              }
+                            } else if (act == 'delete') {
+                              await widget.controller.deleteFolder(folder.id);
+                            }
+                          },
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(
+                                value: 'copy', child: Text('Copy Folder')),
+                            PopupMenuItem(
+                                value: 'delete', child: Text('Delete Folder')),
+                          ],
+                        ),
+                      ),
+                    ),
+                    ...files.map(
+                      (file) => ListTile(
+                        leading: const Icon(Icons.description_outlined),
+                        title: Text(file.title),
+                        subtitle: Text(
+                          'Updated ${DateFormat('MMM d, HH:mm').format(file.updatedAt)} • ${file.history.length} versions',
+                        ),
+                        onTap: () async {
+                          await widget.controller.openFile(file);
+                          if (mounted) Navigator.of(context).pop();
+                        },
+                        trailing: PopupMenuButton<String>(
+                          onSelected: (act) async {
+                            if (act == 'history') {
+                              await _showVersionHistory(file);
+                            } else if (act == 'rename') {
+                              await _renameFileDialog(file);
+                            } else if (act == 'delete') {
+                              await widget.controller.softDeleteFile(file.id);
+                            }
+                          },
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(
+                                value: 'history',
+                                child: Text('Version History')),
+                            PopupMenuItem(
+                                value: 'rename', child: Text('Rename')),
+                            PopupMenuItem(
+                                value: 'delete', child: Text('Delete')),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDraftsTab() {
+    final drafts = widget.controller.drafts;
+    if (drafts.isEmpty) {
+      return const Center(child: Text('No drafts saved yet.'));
+    }
+    return ListView.separated(
+      itemCount: drafts.length,
+      separatorBuilder: (_, _) => const Divider(height: 1),
+      itemBuilder: (_, i) {
+        final d = drafts[i];
+        return ListTile(
+          leading: const Icon(Icons.edit_note),
+          title: Text(d.previewTitle,
+              maxLines: 1, overflow: TextOverflow.ellipsis),
+          subtitle: Text(DateFormat('yyyy-MM-dd HH:mm').format(d.updatedAt)),
+          trailing: IconButton(
+            icon: const Icon(Icons.delete_outline),
+            onPressed: () => widget.controller.deleteDraft(d.id),
+          ),
+          onTap: () async {
+            await widget.controller.openDraft(d);
+            if (mounted) Navigator.of(context).pop();
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildTrashTab() {
+    final deleted = widget.controller.deletedFiles;
+    if (deleted.isEmpty) {
+      return const Center(child: Text('No deleted files to recover.'));
+    }
+    return ListView.separated(
+      itemCount: deleted.length,
+      separatorBuilder: (_, _) => const Divider(height: 1),
+      itemBuilder: (_, i) {
+        final f = deleted[i];
+        return ListTile(
+          leading: const Icon(Icons.restore_from_trash),
+          title: Text(f.title),
+          subtitle: Text('${f.history.length} saved versions'),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextButton(
+                onPressed: () => widget.controller.recoverDeletedFile(f.id),
+                child: const Text('RECOVER'),
+              ),
+              IconButton(
+                icon: const Icon(Icons.delete_forever, color: Colors.red),
+                onPressed: () => widget.controller.permanentlyDeleteFile(f.id),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}

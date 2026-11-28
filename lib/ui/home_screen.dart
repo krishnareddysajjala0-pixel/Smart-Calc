@@ -1,0 +1,1138 @@
+import 'dart:math' as math;
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
+import '../../engine/calc_engine.dart';
+import '../../models/app_settings.dart';
+import '../../models/keypad_models.dart';
+import '../../models/theme_presets.dart';
+import '../../services/floating_service.dart';
+import '../../state/app_controller.dart';
+import 'widgets/floating_overlay_card.dart';
+import 'widgets/keypad_panel.dart';
+import 'widgets/result_detail_dialog.dart';
+import 'widgets/syntax_text_controller.dart';
+import 'screens/files_screen.dart';
+import 'screens/help_screen.dart';
+import 'screens/settings_screen.dart';
+import 'screens/user_extensions_screen.dart';
+
+class HomeScreen extends StatefulWidget {
+  final AppController controller;
+
+  const HomeScreen({super.key, required this.controller});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  final FocusNode _editorFocus = FocusNode();
+  final ScrollController _sheetScrollCtrl = ScrollController();
+  late SyntaxTextController _editorCtrl;
+
+  bool _showKeypad = true;
+  bool _isTextKeyboardMode = false; // false = 123 custom keypad, true = ABC IME
+  bool _draftsExpandedInDrawer = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _editorCtrl = SyntaxTextController(
+      calcEngine: widget.controller.calcEngine,
+      settings: widget.controller.settings,
+      themeColors: CalcThemePresets.smartIndigo,
+      text: widget.controller.currentText,
+    );
+    widget.controller.addListener(_onControllerChanged);
+    _editorCtrl.addListener(_onSelectionChanged);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    widget.controller.removeListener(_onControllerChanged);
+    _editorCtrl.removeListener(_onSelectionChanged);
+    _editorCtrl.dispose();
+    _editorFocus.dispose();
+    _sheetScrollCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeMetrics() {
+    super.didChangeMetrics();
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      FloatingWidgetServiceBridge.readFloatingNoteText().then((txt) {
+        if (txt != null && txt != widget.controller.currentText) {
+          widget.controller.updateText(txt, autoRemapLineRefs: false);
+        }
+      });
+    }
+  }
+
+  void _onSelectionChanged() {
+    if (mounted && widget.controller.settings.caretRowHighlighting) {
+      setState(() {});
+    }
+  }
+
+  void _onControllerChanged() {
+    if (!mounted) return;
+    if (_editorCtrl.text != widget.controller.currentText) {
+      final sel = _editorCtrl.selection;
+      final newLen = widget.controller.currentText.length;
+      _editorCtrl.value = TextEditingValue(
+        text: widget.controller.currentText,
+        selection: TextSelection.collapsed(
+          offset: sel.baseOffset.clamp(0, newLen),
+        ),
+      );
+    }
+    setState(() {});
+  }
+
+  String? _resolveFontFamily(String pref) {
+    switch (pref) {
+      case 'Monospace':
+        return 'monospace';
+      case 'Serif':
+        return 'serif';
+      default:
+        return null;
+    }
+  }
+
+  void _insertTextAtCursor(
+    String rawInsert, {
+    int cursorShiftBack = 0,
+    bool allowSmartSpaces = true,
+  }) {
+    final val = _editorCtrl.value;
+    final text = val.text;
+    final start =
+        val.selection.isValid ? val.selection.start.clamp(0, text.length) : text.length;
+    final end =
+        val.selection.isValid ? val.selection.end.clamp(0, text.length) : text.length;
+
+    String insert = rawInsert;
+    if (allowSmartSpaces &&
+        widget.controller.settings.insertSmartSpaces &&
+        ['+', '-', '*', '/', '=', 'mod'].contains(rawInsert)) {
+      final before = start > 0 ? text[start - 1] : '';
+      final needLeft = before.isNotEmpty && before != ' ' && before != '\n' && before != '(';
+      insert = '${needLeft ? ' ' : ''}$rawInsert ';
+    }
+
+    final next = text.replaceRange(start, end, insert);
+    final nextOffset = (start + insert.length - cursorShiftBack).clamp(0, next.length);
+    _editorCtrl.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: nextOffset),
+    );
+    widget.controller.updateText(
+      next,
+      prevSelection: val.selection,
+    );
+    if (!_isTextKeyboardMode && !_editorFocus.hasFocus) {
+      _editorFocus.requestFocus();
+    }
+  }
+
+  void _switchTo123Mode() {
+    SystemChannels.textInput.invokeMethod('TextInput.hide');
+    if (_editorFocus.hasFocus) {
+      _editorFocus.unfocus();
+    }
+    setState(() {
+      _isTextKeyboardMode = false;
+      _showKeypad = true;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _editorFocus.requestFocus();
+    });
+  }
+
+  void _switchToAbcMode() {
+    final prevSel = _editorCtrl.selection;
+    if (_editorFocus.hasFocus) {
+      _editorFocus.unfocus();
+    }
+    setState(() {
+      _isTextKeyboardMode = true;
+      _showKeypad = false;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final len = _editorCtrl.text.length;
+      if (prevSel.isValid) {
+        _editorCtrl.selection = TextSelection(
+          baseOffset: prevSel.baseOffset.clamp(0, len),
+          extentOffset: prevSel.extentOffset.clamp(0, len),
+        );
+      }
+      _editorFocus.requestFocus();
+      SystemChannels.textInput.invokeMethod('TextInput.show');
+    });
+  }
+
+  void _handleKeypadAction(KeypadAction action) {
+    final val = _editorCtrl.value;
+    final text = val.text;
+    final start =
+        val.selection.isValid ? val.selection.start.clamp(0, text.length) : text.length;
+    final end =
+        val.selection.isValid ? val.selection.end.clamp(0, text.length) : text.length;
+
+    switch (action.type) {
+      case KeypadActionType.insertText:
+        if (action.insertValue == '()') {
+          _insertTextAtCursor('()', cursorShiftBack: 1);
+        } else {
+          _insertTextAtCursor(action.insertValue);
+        }
+        break;
+      case KeypadActionType.insertFunction:
+        _insertTextAtCursor('${action.insertValue}()', cursorShiftBack: 1);
+        break;
+      case KeypadActionType.insertLineRef:
+        _insertTextAtCursor(widget.controller.settings.lineRefSymbol);
+        break;
+      case KeypadActionType.insertSubtotal:
+        _insertTextAtCursor(widget.controller.settings.subtotalKeyword);
+        break;
+      case KeypadActionType.enter:
+        _insertTextAtCursor('\n');
+        break;
+      case KeypadActionType.backspace:
+        if (start != end) {
+          final next = text.replaceRange(start, end, '');
+          _editorCtrl.value = TextEditingValue(
+            text: next,
+            selection: TextSelection.collapsed(offset: start),
+          );
+          widget.controller.updateText(next, prevSelection: val.selection);
+        } else if (start > 0) {
+          final next = text.replaceRange(start - 1, start, '');
+          _editorCtrl.value = TextEditingValue(
+            text: next,
+            selection: TextSelection.collapsed(offset: start - 1),
+          );
+          widget.controller.updateText(next, prevSelection: val.selection);
+        }
+        break;
+      case KeypadActionType.clearAll:
+        _editorCtrl.value = const TextEditingValue(
+          text: '',
+          selection: TextSelection.collapsed(offset: 0),
+        );
+        widget.controller.updateText('', prevSelection: val.selection);
+        break;
+      case KeypadActionType.clearLine:
+        final lineStart = _lineStartOffset(text, start);
+        final lineEnd = _lineEndOffset(text, end);
+        final next = text.replaceRange(lineStart, lineEnd, '');
+        _editorCtrl.value = TextEditingValue(
+          text: next,
+          selection: TextSelection.collapsed(offset: lineStart),
+        );
+        widget.controller.updateText(next, prevSelection: val.selection);
+        break;
+      case KeypadActionType.moveLeft:
+        final nextPos = (start - 1).clamp(0, text.length);
+        _editorCtrl.selection = TextSelection.collapsed(offset: nextPos);
+        break;
+      case KeypadActionType.moveRight:
+        final nextPos = (end + 1).clamp(0, text.length);
+        _editorCtrl.selection = TextSelection.collapsed(offset: nextPos);
+        break;
+      case KeypadActionType.moveLineStart:
+        _editorCtrl.selection =
+            TextSelection.collapsed(offset: _lineStartOffset(text, start));
+        break;
+      case KeypadActionType.moveLineEnd:
+        _editorCtrl.selection =
+            TextSelection.collapsed(offset: _lineEndOffset(text, end));
+        break;
+      case KeypadActionType.selectLineStart:
+        _editorCtrl.selection = TextSelection(
+          baseOffset: start,
+          extentOffset: _lineStartOffset(text, start),
+        );
+        break;
+      case KeypadActionType.selectLineEnd:
+        _editorCtrl.selection = TextSelection(
+          baseOffset: start,
+          extentOffset: _lineEndOffset(text, end),
+        );
+        break;
+    }
+  }
+
+  int _lineStartOffset(String text, int offset) {
+    if (offset <= 0) return 0;
+    final prevNl = text.lastIndexOf('\n', offset - 1);
+    return prevNl == -1 ? 0 : prevNl + 1;
+  }
+
+  int _lineEndOffset(String text, int offset) {
+    final nextNl = text.indexOf('\n', offset);
+    return nextNl == -1 ? text.length : nextNl;
+  }
+
+  int _currentCaretLineIndex(String text, TextSelection sel) {
+    if (!sel.isValid) return 0;
+    final pos = sel.baseOffset.clamp(0, text.length);
+    return '\n'.allMatches(text.substring(0, pos)).length;
+  }
+
+  Future<void> _showSaveDialog() async {
+    final existing = widget.controller.currentFile;
+    final titleCtrl = TextEditingController(
+      text: existing?.title ??
+          'Note ${DateTime.now().month}-${DateTime.now().day} ${DateTime.now().hour}:${DateTime.now().minute.toString().padLeft(2, '0')}',
+    );
+    String? selectedFolderId = existing?.folderId;
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: const Text('Save Note'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: titleCtrl,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: 'File Name',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String?>(
+                initialValue: selectedFolderId,
+                decoration: const InputDecoration(
+                  labelText: 'Folder',
+                  border: OutlineInputBorder(),
+                ),
+                items: [
+                  const DropdownMenuItem<String?>(
+                    value: null,
+                    child: Text('Root (No Folder)'),
+                  ),
+                  ...widget.controller.folders.map(
+                    (f) => DropdownMenuItem<String?>(
+                      value: f.id,
+                      child: Text(f.name),
+                    ),
+                  ),
+                ],
+                onChanged: (v) => setDlg(() => selectedFolderId = v),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                _openFilesScreen();
+              },
+              child: const Text('BROWSE FILES'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('CANCEL'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                final title = titleCtrl.text.trim();
+                if (title.isEmpty) return;
+                await widget.controller
+                    .saveCurrentAsFile(title, folderId: selectedFolderId);
+                if (ctx.mounted) Navigator.of(ctx).pop();
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Saved "$title"')),
+                  );
+                }
+              },
+              child: const Text('SAVE'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showExportMenu() {
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(
+              title: Text('Export Note',
+                  style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
+            ListTile(
+              leading: const Icon(Icons.share),
+              title: const Text('Share with Calculations & Results'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                SharePlus.instance.share(
+                  ShareParams(
+                    text: widget.controller.exportNoteText(includeResults: true),
+                    subject:
+                        widget.controller.currentFile?.title ?? 'Smart Calc note',
+                  ),
+                );
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.notes),
+              title: const Text('Share Expressions Only'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                SharePlus.instance.share(
+                  ShareParams(
+                    text:
+                        widget.controller.exportNoteText(includeResults: false),
+                    subject:
+                        widget.controller.currentFile?.title ?? 'Smart Calc note',
+                  ),
+                );
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.copy),
+              title: const Text('Copy All (Expressions + Results)'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                Clipboard.setData(ClipboardData(
+                    text: widget.controller.exportNoteText(includeResults: true)));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Copied note and results')),
+                );
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.content_copy),
+              title: const Text('Copy Expressions Only'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                Clipboard.setData(ClipboardData(
+                    text: widget.controller.exportNoteText(includeResults: false)));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Copied expressions')),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openFilesScreen({int initialTab = 0}) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => FilesScreen(
+          controller: widget.controller,
+          initialTab: initialTab,
+        ),
+      ),
+    );
+  }
+
+  void _openSettingsScreen() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => SettingsScreen(controller: widget.controller),
+      ),
+    );
+  }
+
+  void _openHelpScreen() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => HelpScreen(controller: widget.controller),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = widget.controller.settings;
+    final systemDark =
+        MediaQuery.platformBrightnessOf(context) == Brightness.dark;
+    final theme = settings.activeTheme(systemDark);
+    final eval = widget.controller.evalResult;
+
+    _editorCtrl.updateConfig(
+      settings: settings,
+      themeColors: theme,
+      knownVars: eval.variables.keys.toSet(),
+      userConstants: widget.controller.userConstants,
+      userFunctions: widget.controller.userFunctions,
+    );
+
+    final openFile = widget.controller.currentFile;
+    final titleText = openFile?.title ?? 'Smart Calc';
+    final fontFam = _resolveFontFamily(settings.fontFamily);
+
+    return Scaffold(
+      key: _scaffoldKey,
+      backgroundColor: Color(theme.editorBg),
+      appBar: settings.showActionBar
+          ? AppBar(
+              backgroundColor: Color(theme.actionBarBg),
+              foregroundColor: Color(theme.actionBarText),
+              elevation: 2,
+              leading: IconButton(
+                icon: const Icon(Icons.menu),
+                onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+              ),
+              title: Text(
+                titleText,
+                overflow: settings.ellipsizeLongFilename
+                    ? TextOverflow.ellipsis
+                    : TextOverflow.clip,
+                style: TextStyle(
+                  color: Color(theme.actionBarText),
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              actions: [
+                IconButton(
+                  icon: const Icon(Icons.add),
+                  tooltip: 'New File',
+                  onPressed: () async {
+                    await widget.controller.newFile();
+                    if (mounted) {
+                      _editorCtrl.value = const TextEditingValue(
+                        text: '',
+                        selection: TextSelection.collapsed(offset: 0),
+                      );
+                    }
+                  },
+                ),
+                IconButton(
+                  icon: const Icon(Icons.create_new_folder),
+                  tooltip: 'Save / Files',
+                  onPressed: _showSaveDialog,
+                ),
+                IconButton(
+                  icon: const Icon(Icons.settings),
+                  tooltip: 'Settings',
+                  onPressed: _openSettingsScreen,
+                ),
+              ],
+            )
+          : null,
+      drawer: _buildNavigationDrawer(theme, settings),
+      body: SafeArea(
+        top: !settings.showActionBar,
+        child: Stack(
+          children: [
+            Column(
+              children: [
+                Expanded(
+                  child: _buildWorkspaceArea(theme, settings, eval, fontFam),
+                ),
+                KeypadPanel(
+                  controller: widget.controller,
+                  theme: theme,
+                  showKeypad: _showKeypad,
+                  isTextKeyboardMode: _isTextKeyboardMode,
+                  onAction: _handleKeypadAction,
+                  onInsertRaw: (txt) => _insertTextAtCursor(
+                    txt,
+                    allowSmartSpaces: !_isTextKeyboardMode,
+                  ),
+                  onSwitchTo123: _switchTo123Mode,
+                  onSwitchToAbc: _switchToAbcMode,
+                  onToggleHideKeypad: () {
+                    setState(() {
+                      if (_isTextKeyboardMode) {
+                        _isTextKeyboardMode = false;
+                        _showKeypad = true;
+                      } else {
+                        _showKeypad = !_showKeypad;
+                      }
+                    });
+                    if (_isTextKeyboardMode) {
+                      SystemChannels.textInput.invokeMethod('TextInput.hide');
+                    } else if (!_showKeypad) {
+                      FocusScope.of(context).unfocus();
+                    }
+                  },
+                  onTapTotal: () {
+                    showDialog(
+                      context: context,
+                      builder: (_) => ResultDetailDialog(
+                        lineNumber: null,
+                        value: eval.total,
+                        settings: settings,
+                        theme: theme,
+                      ),
+                    );
+                  },
+                  onOpenCustomizeLists: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => UserExtensionsScreen(
+                          controller: widget.controller,
+                          initialTab: 3,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+            if (widget.controller.inAppFloatingVisible)
+              FloatingOverlayCard(
+                controller: widget.controller,
+                onOpenFiles: _openFilesScreen,
+                onClose: () => widget.controller.toggleInAppFloatingWidget(false),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWorkspaceArea(
+    CalcThemeColors theme,
+    AppSettings settings,
+    SheetEvalResult eval,
+    String? fontFam,
+  ) {
+    final textStyle = TextStyle(
+      fontSize: settings.textSize,
+      fontFamily: fontFam,
+      height: 1.4,
+      color: Color(theme.editorText),
+    );
+    final strutStyle = StrutStyle(
+      fontSize: settings.textSize,
+      fontFamily: fontFam,
+      height: 1.4,
+      forceStrutHeight: true,
+    );
+    final singleLineHeight = settings.textSize * 1.4;
+    final rawLines = _editorCtrl.text.split('\n');
+    final caretLine = _currentCaretLineIndex(_editorCtrl.text, _editorCtrl.selection);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final totalW = constraints.maxWidth;
+        final gutterW = settings.showLineNumbers ? 34.0 : 0.0;
+        final usableW = math.max(120.0, totalW - gutterW - 2.0);
+        final editorColW = usableW * 0.68;
+        final resultsColW = usableW * 0.32;
+        final editorInnerW = math.max(40.0, editorColW - 16.0);
+
+        // Compute exact top offset & height of each logical line using TextPainter
+        final lineHeights = <double>[];
+        final lineTops = <double>[];
+        double curY = 8.0; // matches top padding of TextField
+
+        for (int i = 0; i < rawLines.length; i++) {
+          lineTops.add(curY);
+          final lineText = rawLines[i];
+          double h = singleLineHeight;
+          if (lineText.isNotEmpty) {
+            final tp = TextPainter(
+              text: TextSpan(text: lineText, style: textStyle),
+              strutStyle: strutStyle,
+              textDirection: TextDirection.ltr,
+            )..layout(maxWidth: editorInnerW);
+            h = math.max(singleLineHeight, tp.height);
+          }
+          lineHeights.add(h);
+          curY += h;
+        }
+
+        final contentHeight = curY + 8.0;
+        final minViewportHeight = constraints.maxHeight;
+        final sheetHeight = math.max(contentHeight, minViewportHeight);
+        final extraGutterLines =
+            ((sheetHeight - curY) / singleLineHeight).floor().clamp(0, 80);
+
+        return SingleChildScrollView(
+          controller: _sheetScrollCtrl,
+          child: SizedBox(
+            height: sheetHeight,
+            child: CustomPaint(
+              painter: _SheetLinesPainter(
+                lineTops: lineTops,
+                lineHeights: lineHeights,
+                singleLineHeight: singleLineHeight,
+                sheetHeight: sheetHeight,
+                caretLine: settings.caretRowHighlighting ? caretLine : -1,
+                caretColor: Color(theme.caretRowBg),
+                showRuledLine: settings.showRuledLine,
+                ruledColor: Color(theme.ruledLineColor),
+                gutterWidth: gutterW,
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (settings.showLineNumbers)
+                    Container(
+                      width: gutterW,
+                      height: sheetHeight,
+                      color: Color(theme.lineNoBg).withAlpha(
+                          settings.caretRowHighlighting ? 220 : 255),
+                      child: Stack(
+                        children: [
+                          for (int i = 0; i < rawLines.length; i++)
+                            Positioned(
+                              top: lineTops[i],
+                              left: 0,
+                              right: 0,
+                              height: singleLineHeight,
+                              child: InkWell(
+                                onTap: () => _insertTextAtCursor(
+                                    '${settings.lineRefSymbol}${i + 1}'),
+                                child: Container(
+                                  alignment: Alignment.centerRight,
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: Text(
+                                    '${i + 1}',
+                                    style: TextStyle(
+                                      fontSize: settings.lineNoTextSize,
+                                      fontFamily: fontFam,
+                                      color: Color(theme.lineNoText),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          for (int e = 0; e < extraGutterLines; e++)
+                            Positioned(
+                              top: curY + e * singleLineHeight,
+                              left: 0,
+                              right: 0,
+                              height: singleLineHeight,
+                              child: Container(
+                                alignment: Alignment.centerRight,
+                                padding: const EdgeInsets.only(right: 6),
+                                child: Text(
+                                  '${rawLines.length + e + 1}',
+                                  style: TextStyle(
+                                    fontSize: settings.lineNoTextSize,
+                                    fontFamily: fontFam,
+                                    color: Color(theme.lineNoText),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  if (settings.showLineNumbers)
+                    Container(
+                      width: 1,
+                      height: sheetHeight,
+                      color: Color(theme.frameColor),
+                    ),
+                  // Editor Column
+                  SizedBox(
+                    width: editorColW,
+                    height: sheetHeight,
+                    child: TextField(
+                      key: ValueKey('editor_${_isTextKeyboardMode ? 'abc' : '123'}'),
+                      controller: _editorCtrl,
+                      focusNode: _editorFocus,
+                      maxLines: null,
+                      keyboardType: _isTextKeyboardMode
+                          ? TextInputType.multiline
+                          : TextInputType.none,
+                      textInputAction: TextInputAction.newline,
+                      onTap: () {
+                        if (_isTextKeyboardMode) {
+                          SystemChannels.textInput.invokeMethod('TextInput.show');
+                        }
+                      },
+                      style: textStyle,
+                      strutStyle: strutStyle,
+                      cursorColor: Color(theme.actionBarBg),
+                      decoration: const InputDecoration(
+                        border: InputBorder.none,
+                        isDense: true,
+                        contentPadding:
+                            EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                      ),
+                      onChanged: (val) {
+                        widget.controller.updateText(
+                          val,
+                          prevSelection: _editorCtrl.selection,
+                        );
+                      },
+                    ),
+                  ),
+                  // Vertical Divider between Editor and Results
+                  Container(
+                    width: 1,
+                    height: sheetHeight,
+                    color: Color(theme.frameColor),
+                  ),
+                  // Results Column
+                  SizedBox(
+                    width: resultsColW,
+                    height: sheetHeight,
+                    child: Stack(
+                      children: [
+                        for (int i = 0; i < eval.lines.length; i++)
+                          if (i < lineTops.length &&
+                              eval.lines[i].formattedResult.isNotEmpty)
+                            Positioned(
+                              top: lineTops[i],
+                              left: 0,
+                              right: 0,
+                              height: lineHeights[i],
+                              child: InkWell(
+                                onTap: () {
+                                  final r = eval.lines[i];
+                                  if (r.hasNumericResult) {
+                                    showDialog(
+                                      context: context,
+                                      builder: (_) => ResultDetailDialog(
+                                        lineNumber: r.lineNumber,
+                                        value: r.value!,
+                                        settings: settings,
+                                        theme: theme,
+                                        onInsertLineRef: () =>
+                                            _insertTextAtCursor(
+                                                '${settings.lineRefSymbol}${r.lineNumber}'),
+                                      ),
+                                    );
+                                  }
+                                },
+                                child: Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(horizontal: 6),
+                                  child: Align(
+                                    alignment: settings.resultAlignment ==
+                                            ResultAlignment.left
+                                        ? Alignment.topLeft
+                                        : Alignment.topRight,
+                                    child: Text(
+                                      eval.lines[i].formattedResult,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: settings.resultTextSize,
+                                        fontFamily: fontFam,
+                                        height: 1.4,
+                                        fontWeight: eval.lines[i].isSubtotal ||
+                                                eval.lines[i].isTotalKeyword
+                                            ? FontWeight.w600
+                                            : FontWeight.normal,
+                                        color: (eval.lines[i].value ?? 0) < 0
+                                            ? Color(theme.editorNegativeText)
+                                            : (eval.lines[i].isIntermediate
+                                                ? Color(theme.editorText)
+                                                    .withAlpha(170)
+                                                : Color(theme.editorText)),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildNavigationDrawer(CalcThemeColors theme, AppSettings settings) {
+    final drafts = widget.controller.drafts;
+    final files = widget.controller.activeFiles;
+    final drawerBg = Color(theme.sideMenuBg);
+    final drawerText = Color(theme.sideMenuText);
+
+    Widget item(IconData icon, String label, VoidCallback? onTap,
+        {bool enabled = true}) {
+      return ListTile(
+        dense: true,
+        enabled: enabled,
+        leading: Icon(icon,
+            color: enabled ? drawerText.withAlpha(200) : drawerText.withAlpha(80)),
+        title: Text(
+          label,
+          style: TextStyle(
+            fontSize: 15,
+            color: enabled ? drawerText : drawerText.withAlpha(80),
+          ),
+        ),
+        onTap: enabled
+            ? () {
+                Navigator.of(context).pop();
+                onTap?.call();
+              }
+            : null,
+      );
+    }
+
+    return Drawer(
+      backgroundColor: drawerBg,
+      child: ListView(
+        padding: EdgeInsets.zero,
+        children: [
+          Container(
+            height: 130,
+            color: Color(theme.sideMenuHeaderBg),
+            padding: const EdgeInsets.fromLTRB(16, 40, 12, 16),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        Color(theme.actionBarBg),
+                        Color(theme.swipeEffectColor),
+                      ],
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: Colors.white.withAlpha(200),
+                      width: 1.5,
+                    ),
+                  ),
+                  child: const Center(
+                    child: Text(
+                      '=',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 24,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Text(
+                    'Smart Calc',
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w600,
+                      color: Color(theme.sideMenuHeaderText),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  icon: Icon(
+                    theme.isDark ? Icons.light_mode : Icons.dark_mode,
+                    color: Color(theme.sideMenuHeaderText),
+                  ),
+                  tooltip: 'Switch Light/Dark theme',
+                  onPressed: () {
+                    final nextMode = theme.isDark
+                        ? AppThemeMode.light
+                        : AppThemeMode.dark;
+                    widget.controller.updateSettings(
+                      settings.copyWith(appThemeMode: nextMode),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+          item(Icons.add, 'New File', () => widget.controller.newFile()),
+          item(Icons.create_new_folder_outlined, 'Save', _showSaveDialog),
+          item(Icons.ios_share, 'Export', _showExportMenu),
+          const Divider(height: 1),
+          item(
+            Icons.undo,
+            'Undo',
+            () {
+              final entry = widget.controller.undo(_editorCtrl.selection);
+              if (entry != null) {
+                _editorCtrl.value = TextEditingValue(
+                  text: entry.text,
+                  selection: entry.selection,
+                );
+              }
+            },
+            enabled: widget.controller.canUndo,
+          ),
+          item(
+            Icons.redo,
+            'Redo',
+            () {
+              final entry = widget.controller.redo(_editorCtrl.selection);
+              if (entry != null) {
+                _editorCtrl.value = TextEditingValue(
+                  text: entry.text,
+                  selection: entry.selection,
+                );
+              }
+            },
+            enabled: widget.controller.canRedo,
+          ),
+          item(
+            Icons.format_indent_increase,
+            'Format expression',
+            () => widget.controller.formatCurrentExpression(),
+          ),
+          const Divider(height: 1),
+          item(Icons.settings, 'Settings', _openSettingsScreen),
+          item(Icons.help_outline, 'Online Help', _openHelpScreen),
+          item(
+            Icons.picture_in_picture_alt,
+            'Floating Widget',
+            () => widget.controller.toggleInAppFloatingWidget(),
+          ),
+          const Divider(height: 1),
+          ListTile(
+            dense: true,
+            title: Text(
+              'Drafts (${drafts.length})',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 14,
+                color: drawerText,
+              ),
+            ),
+            trailing: Icon(
+              _draftsExpandedInDrawer ? Icons.expand_less : Icons.expand_more,
+              color: drawerText,
+            ),
+            onTap: () => setState(
+                () => _draftsExpandedInDrawer = !_draftsExpandedInDrawer),
+          ),
+          if (_draftsExpandedInDrawer)
+            ...drafts.take(6).map(
+                  (d) => ListTile(
+                    dense: true,
+                    leading: Icon(Icons.description_outlined,
+                        size: 18, color: drawerText.withAlpha(180)),
+                    title: Text(
+                      d.previewTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 13.5, color: drawerText),
+                    ),
+                    trailing: IconButton(
+                      icon: Icon(Icons.delete_outline,
+                          size: 18, color: drawerText.withAlpha(160)),
+                      onPressed: () => widget.controller.deleteDraft(d.id),
+                    ),
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      widget.controller.openDraft(d);
+                    },
+                  ),
+                ),
+          ListTile(
+            dense: true,
+            leading: Icon(Icons.folder_outlined, color: drawerText),
+            title: Text(
+              'Saved Files (${files.length})',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 14,
+                color: drawerText,
+              ),
+            ),
+            trailing: Icon(Icons.chevron_right, color: drawerText),
+            onTap: () {
+              Navigator.of(context).pop();
+              _openFilesScreen();
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SheetLinesPainter extends CustomPainter {
+  final List<double> lineTops;
+  final List<double> lineHeights;
+  final double singleLineHeight;
+  final double sheetHeight;
+  final int caretLine;
+  final Color caretColor;
+  final bool showRuledLine;
+  final Color ruledColor;
+  final double gutterWidth;
+
+  const _SheetLinesPainter({
+    required this.lineTops,
+    required this.lineHeights,
+    required this.singleLineHeight,
+    required this.sheetHeight,
+    required this.caretLine,
+    required this.caretColor,
+    required this.showRuledLine,
+    required this.ruledColor,
+    required this.gutterWidth,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (caretLine >= 0 && caretLine < lineTops.length) {
+      final paint = Paint()..color = caretColor;
+      canvas.drawRect(
+        Rect.fromLTWH(
+          gutterWidth,
+          lineTops[caretLine],
+          size.width - gutterWidth,
+          lineHeights[caretLine],
+        ),
+        paint,
+      );
+    }
+
+    if (showRuledLine) {
+      final linePaint = Paint()
+        ..color = ruledColor
+        ..strokeWidth = 0.8;
+      for (int i = 0; i < lineTops.length; i++) {
+        final y = lineTops[i] + lineHeights[i];
+        canvas.drawLine(Offset(0, y), Offset(size.width, y), linePaint);
+      }
+      double y = (lineTops.isEmpty ? 8.0 : lineTops.last + lineHeights.last) +
+          singleLineHeight;
+      while (y < sheetHeight) {
+        canvas.drawLine(Offset(0, y), Offset(size.width, y), linePaint);
+        y += singleLineHeight;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SheetLinesPainter old) =>
+      old.caretLine != caretLine ||
+      old.showRuledLine != showRuledLine ||
+      old.lineTops.length != lineTops.length ||
+      old.caretColor != caretColor ||
+      old.ruledColor != ruledColor;
+}
