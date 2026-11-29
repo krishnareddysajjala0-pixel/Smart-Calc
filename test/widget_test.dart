@@ -100,6 +100,7 @@ void main() {
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
     expect(find.text('Application Settings'), findsOneWidget);
+    expect(find.text('Privacy Policy'), findsOneWidget);
     await tester.tap(find.text('Appearance Settings'));
     await tester.pumpAndSettle();
     expect(find.text('Theme Preset'), findsOneWidget);

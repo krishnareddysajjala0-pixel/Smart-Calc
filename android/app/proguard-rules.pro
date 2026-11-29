@@ -4,7 +4,7 @@
 -keep class io.flutter.util.** { *; }
 -keep class io.flutter.view.** { *; }
 -keep class io.flutter.embedding.** { *; }
--keep class com.krish.krishcalc.** { *; }
+-keep class com.krish.calc.** { *; }
 -dontwarn com.google.errorprone.annotations.**
 -dontwarn javax.annotation.**
 -dontwarn com.google.android.play.core.splitcompat.**

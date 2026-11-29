@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../models/app_settings.dart';
 import '../../models/theme_presets.dart';
 import '../../services/floating_service.dart';
+import '../../services/sound_haptic_service.dart';
 import '../../state/app_controller.dart';
 import '../widgets/color_picker_dialog.dart';
 import 'customize_keypad_list_screen.dart';
@@ -174,6 +175,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const Divider(),
           _sectionHeader('Others'),
+          ListTile(
+            leading: const Icon(Icons.privacy_tip_outlined),
+            title: const Text('Privacy Policy'),
+            subtitle: const Text('View data practices & online policy link'),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) =>
+                    _PrivacyPolicyPage(controller: widget.controller),
+              ),
+            ),
+          ),
           ListTile(
             leading: const Icon(Icons.share),
             title: const Text('Share Smart Calc with friends'),
@@ -1481,4 +1493,138 @@ Future<String?> _promptString(
       ],
     ),
   );
+}
+
+class _PrivacyPolicyPage extends StatelessWidget {
+  final AppController controller;
+  const _PrivacyPolicyPage({required this.controller});
+
+  static const String _policyUrl =
+      'https://github.com/krishnareddysajjala0-pixel/Smart-Calc/blob/main/play_store/PRIVACY_POLICY.md';
+
+  @override
+  Widget build(BuildContext context) {
+    final s = controller.settings;
+    final theme = s.activeTheme(
+        MediaQuery.platformBrightnessOf(context) == Brightness.dark);
+
+    Widget section(String heading, String body) => Card(
+          margin: const EdgeInsets.only(bottom: 12),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  heading,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: theme.readableAccent,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(body, style: const TextStyle(fontSize: 13.5, height: 1.4)),
+              ],
+            ),
+          ),
+        );
+
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: Color(theme.actionBarBg),
+        foregroundColor: Color(theme.actionBarText),
+        title: const Text('Privacy Policy'),
+      ),
+      body: SafeArea(
+        top: false,
+        child: ListView(
+          padding: const EdgeInsets.all(12),
+          children: [
+            Card(
+              margin: const EdgeInsets.only(bottom: 12),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Smart Calc (com.krish.calc)',
+                      style:
+                          TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Online URL: $_policyUrl',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        ElevatedButton.icon(
+                          icon: const Icon(Icons.open_in_new, size: 18),
+                          label: const Text('Open Online Policy'),
+                          onPressed: () async {
+                            final opened = await SoundHapticService
+                                .openExternalUrl(_policyUrl);
+                            if (!opened && context.mounted) {
+                              await Clipboard.setData(
+                                  const ClipboardData(text: _policyUrl));
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                      content: Text(
+                                          'Policy URL copied to clipboard')),
+                                );
+                              }
+                            }
+                          },
+                        ),
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.copy, size: 18),
+                          label: const Text('Copy URL'),
+                          onPressed: () async {
+                            await Clipboard.setData(
+                                const ClipboardData(text: _policyUrl));
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                    content:
+                                        Text('Policy URL copied to clipboard')),
+                              );
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            section(
+              '1. Overview',
+              'Smart Calc respects your privacy. All notes, calculations, custom variables, user-defined functions, folders, version histories, and settings are stored locally on your device. Smart Calc does not contain third-party analytics SDKs, advertising SDKs, or user-tracking mechanisms.',
+            ),
+            section(
+              '2. Local Storage & Passcode',
+              'Calculator notes, folders, and preferences stay on your device. If biometric unlock is enabled, authentication is handled by the Android BiometricPrompt API; biometric templates are never accessed or transmitted.',
+            ),
+            section(
+              '3. Currency Exchange Requests',
+              'Refreshing currency conversion rates fetches public exchange rate feeds from open.er-api.com and CoinGecko without sending personal data, notes, or device identifiers.',
+            ),
+            section(
+              '4. Optional Permissions',
+              'Overlay/Foreground Service permissions (Floating Widget), Vibration, and Wake Lock are used only when you explicitly turn on those features in Settings.',
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

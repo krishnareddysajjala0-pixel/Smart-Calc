@@ -2,7 +2,7 @@
 
 ## 1. App Identity & Versioning
 - **App Name:** `Smart Calc` (10 / 30 chars)
-- **Package / Application ID:** `com.krish.krishcalc`
+- **Package / Application ID:** `com.krish.calc`
 - **Version:** `1.0.0+1` (`versionCode = 1`, `versionName = "1.0.0"` in `pubspec.yaml`)
 - **SDK Targets:** `compileSdk = 36`, `targetSdk = 36`, `minSdk = 24` (satisfies Google Play API 35+ target requirement)
 - **Release Signing:** Configured via `android/key.properties` -> `android/app/smart-calc-upload.jks` (`alias: upload`, 2048-bit RSA, valid until 2054; both excluded from Git via `android/.gitignore`).

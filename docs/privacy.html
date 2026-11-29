@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy — Smart Calc</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f8f9fb;
+      --card: #ffffff;
+      --text: #1c1c1e;
+      --muted: #5a5f69;
+      --accent: #b86b00;
+      --border: #e5e7eb;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0e0e12;
+        --card: #1c1c1e;
+        --text: #f5f5f7;
+        --muted: #a1a1aa;
+        --accent: #ff9f0a;
+        --border: #2c2c2e;
+      }
+    }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      padding: 24px 16px;
+    }
+    main {
+      max-width: 760px;
+      margin: 0 auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px 24px;
+    }
+    h1 {
+      margin-top: 0;
+      font-size: 1.85rem;
+    }
+    h2 {
+      color: var(--accent);
+      font-size: 1.15rem;
+      margin-top: 1.6rem;
+    }
+    .meta {
+      color: var(--muted);
+      font-size: 0.95rem;
+      margin-bottom: 1.25rem;
+    }
+    a {
+      color: var(--accent);
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Privacy Policy for Smart Calc</h1>
+    <p class="meta">
+      <strong>Effective Date:</strong> November 29, 2026<br />
+      <strong>Package ID:</strong> <code>com.krish.calc</code>
+    </p>
+
+    <h2>1. Overview</h2>
+    <p>
+      Smart Calc respects your privacy. All notes, calculations, custom variables,
+      user-defined functions, folders, version histories, and settings are stored locally
+      on your device. Smart Calc does not contain third-party analytics SDKs, advertising
+      SDKs, or user-tracking mechanisms.
+    </p>
+
+    <h2>2. Information Storage &amp; Local Security</h2>
+    <ul>
+      <li><strong>Calculator Notes &amp; Settings:</strong> Stored strictly in your device's local app storage. You may export, copy, or restore your notes and settings as JSON files at your discretion.</li>
+      <li><strong>Passcode &amp; Biometrics:</strong> Optional 4-digit passcode settings are stored locally. When biometric unlock is enabled, authentication is handled directly by the Android BiometricPrompt API (<code>USE_BIOMETRIC</code>). Smart Calc never reads, stores, or transmits your biometric templates.</li>
+    </ul>
+
+    <h2>3. Network Access (<code>INTERNET</code>)</h2>
+    <p>
+      When you refresh currency exchange rates or perform currency conversions, Smart Calc
+      requests public exchange rate data from <code>open.er-api.com</code> (fiat rates) and
+      CoinGecko's public API (cryptocurrency prices). Only standard network HTTP request
+      metadata required to return exchange rates is involved; no personal data, notes, or
+      device identifiers are sent.
+    </p>
+
+    <h2>4. Optional Device Permissions</h2>
+    <ul>
+      <li><strong>Display Over Other Apps (<code>SYSTEM_ALERT_WINDOW</code>), Foreground Service (<code>FOREGROUND_SERVICE</code> / <code>FOREGROUND_SERVICE_SPECIAL_USE</code>), &amp; Notifications (<code>POST_NOTIFICATIONS</code>):</strong> Used solely if you explicitly enable Floating Widget mode so you can calculate over other apps with a persistent control notification.</li>
+      <li><strong>Vibrate (<code>VIBRATE</code>) &amp; Keep Screen On (<code>WAKE_LOCK</code>):</strong> Used only when haptic keypad feedback or "No Screen Timeout" is toggled on in Settings.</li>
+    </ul>
+
+    <h2>5. Contact</h2>
+    <p>
+      For privacy or support inquiries regarding <strong>Smart Calc</strong> (<code>com.krish.calc</code>),
+      please contact the developer via the support contact listed on the Google Play Store page or open an issue at
+      <a href="https://github.com/krishnareddysajjala0-pixel/Smart-Calc/issues">github.com/krishnareddysajjala0-pixel/Smart-Calc/issues</a>.
+    </p>
+  </main>
+</body>
+</html>

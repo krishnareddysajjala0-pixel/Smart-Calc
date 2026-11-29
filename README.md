@@ -1,6 +1,6 @@
 # Smart Calc
 
-A real-time notepad-style math calculator built with Flutter for Android and Web (`com.krish.krishcalc`).
+A real-time notepad-style math calculator built with Flutter for Android and Web (`com.krish.calc`).
 
 ## Features
 - **Real-Time Notepad Calculator:** Mix text notes and calculations naturally; results update instantaneously without an equals button.

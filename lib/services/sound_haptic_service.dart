@@ -4,7 +4,7 @@ import '../models/app_settings.dart';
 
 class SoundHapticService {
   static const MethodChannel _channel =
-      MethodChannel('com.krish.krishcalc/platform');
+      MethodChannel('com.krish.calc/platform');
 
   static Future<void> triggerKeyFeedback(AppSettings settings) async {
     if (settings.vibrateOnTouch) {
@@ -21,5 +21,18 @@ class SoundHapticService {
         await SystemSound.play(SystemSoundType.click);
       } catch (_) {}
     }
+  }
+
+  /// Opens an external HTTP(S) URL in the platform browser.
+  static Future<bool> openExternalUrl(String url) async {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        final ok = await _channel.invokeMethod<bool>('openUrl', {'url': url});
+        return ok ?? false;
+      } catch (_) {
+        return false;
+      }
+    }
+    return false;
   }
 }

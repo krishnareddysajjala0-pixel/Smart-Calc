@@ -1,4 +1,4 @@
-package com.krish.krishcalc
+package com.krish.calc
 
 import android.app.Notification
 import android.app.NotificationChannel

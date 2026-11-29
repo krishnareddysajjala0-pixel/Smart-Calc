@@ -1,7 +1,7 @@
 # Privacy Policy for Smart Calc
 
 **Effective Date:** November 28, 2026  
-**Package ID:** `com.krish.krishcalc`
+**Package ID:** `com.krish.calc`
 
 ## 1. Overview
 Smart Calc respects your privacy. All notes, calculations, custom variables, user-defined functions, folders, version histories, and settings are stored locally on your device. Smart Calc does not contain third-party analytics SDKs, advertising SDKs, or user-tracking mechanisms.
@@ -18,4 +18,4 @@ Smart Calc respects your privacy. All notes, calculations, custom variables, use
 - **Vibrate (`VIBRATE`) & Keep Screen On (`WAKE_LOCK`):** Used only when haptic keypad feedback or "No Screen Timeout" is toggled on in Settings.
 
 ## 5. Contact
-For privacy or support inquiries, update this section with your developer support email before hosting this policy at a public HTTPS URL for Google Play Console.
+For privacy or support inquiries regarding **Smart Calc** (`com.krish.calc`), please contact the developer through the support contact listed on the Google Play Store page or via [github.com/krishnareddysajjala0-pixel/Smart-Calc/issues](https://github.com/krishnareddysajjala0-pixel/Smart-Calc/issues).

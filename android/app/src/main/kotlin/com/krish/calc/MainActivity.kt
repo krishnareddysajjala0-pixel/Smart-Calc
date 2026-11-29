@@ -1,4 +1,4 @@
-package com.krish.krishcalc
+package com.krish.calc
 
 import android.content.Context
 import android.content.Intent
@@ -83,18 +83,32 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.krish.krishcalc/platform")
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.krish.calc/platform")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "playClickSound" -> {
                         playCrispTick()
                         result.success(true)
                     }
+                    "openUrl" -> {
+                        val url = call.argument<String>("url")
+                        if (!url.isNullOrBlank()) {
+                            try {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                startActivity(intent)
+                                result.success(true)
+                            } catch (_: Throwable) {
+                                result.success(false)
+                            }
+                        } else {
+                            result.success(false)
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
 
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.krish.krishcalc/floating")
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.krish.calc/floating")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "hasOverlayPermission" -> {

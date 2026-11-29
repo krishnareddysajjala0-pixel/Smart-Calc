@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 
 class FloatingWidgetServiceBridge {
   static const MethodChannel _channel =
-      MethodChannel('com.krish.krishcalc/floating');
+      MethodChannel('com.krish.calc/floating');
 
   static bool get isAndroidNative =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
