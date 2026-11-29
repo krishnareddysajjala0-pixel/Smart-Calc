@@ -75,7 +75,7 @@ class _FloatingOverlayCardState extends State<FloatingOverlayCard> {
             decoration: BoxDecoration(
               color: Color(theme.editorBg).withAlpha(240),
               borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: Color(theme.actionBarBg), width: 1.5),
+              border: Border.all(color: theme.readableAccent, width: 1.5),
             ),
             child: Column(
               children: [
@@ -115,7 +115,9 @@ class _FloatingOverlayCardState extends State<FloatingOverlayCard> {
                     children: [
                       IconButton(
                         icon: Icon(Icons.add,
-                            size: 18, color: Color(theme.actionBarBg)),
+                            size: 18,
+                            color: theme
+                                .contrastAccentOn(Color(theme.frameColor))),
                         padding: EdgeInsets.zero,
                         constraints: const BoxConstraints(minWidth: 32),
                         tooltip: 'New File',
@@ -123,7 +125,9 @@ class _FloatingOverlayCardState extends State<FloatingOverlayCard> {
                       ),
                       IconButton(
                         icon: Icon(Icons.folder,
-                            size: 18, color: Color(theme.actionBarBg)),
+                            size: 18,
+                            color: theme
+                                .contrastAccentOn(Color(theme.frameColor))),
                         padding: EdgeInsets.zero,
                         constraints: const BoxConstraints(minWidth: 32),
                         tooltip: 'Open File / Draft',
@@ -131,7 +135,9 @@ class _FloatingOverlayCardState extends State<FloatingOverlayCard> {
                       ),
                       IconButton(
                         icon: Icon(Icons.calculate,
-                            size: 18, color: Color(theme.actionBarBg)),
+                            size: 18,
+                            color: theme
+                                .contrastAccentOn(Color(theme.frameColor))),
                         padding: EdgeInsets.zero,
                         constraints: const BoxConstraints(minWidth: 32),
                         tooltip: 'Return to Full Smart Calc',
@@ -140,7 +146,9 @@ class _FloatingOverlayCardState extends State<FloatingOverlayCard> {
                       const Spacer(),
                       IconButton(
                         icon: Icon(Icons.delete_forever,
-                            size: 18, color: Color(theme.actionBarBg)),
+                            size: 18,
+                            color: theme
+                                .contrastAccentOn(Color(theme.frameColor))),
                         padding: EdgeInsets.zero,
                         constraints: const BoxConstraints(minWidth: 32),
                         tooltip: 'Clear all',
@@ -251,7 +259,7 @@ class _FloatingOverlayCardState extends State<FloatingOverlayCard> {
                           child: Icon(
                             Icons.signal_cellular_4_bar,
                             size: 16,
-                            color: Color(theme.actionBarBg),
+                            color: theme.contrastAccentOn(Color(theme.editorBg)),
                           ),
                         ),
                       ),

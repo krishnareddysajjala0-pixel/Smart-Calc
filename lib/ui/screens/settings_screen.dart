@@ -247,50 +247,69 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _importFromFileOrPaste({required bool isFilesBackup}) async {
     final pasteCtrl = TextEditingController();
+    String? pasteError;
     final raw = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(isFilesBackup ? 'Restore Backup' : 'Import Settings'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            OutlinedButton.icon(
-              icon: const Icon(Icons.upload_file),
-              label: const Text('Pick JSON File'),
-              onPressed: () async {
-                final files = await FilePicker.pickFiles(
-                  type: FileType.custom,
-                  allowedExtensions: ['json', 'txt'],
-                );
-                if (files.isNotEmpty) {
-                  final f = files.first;
-                  final bytes = await f.readAsBytes();
-                  final content = utf8.decode(bytes);
-                  if (ctx.mounted) {
-                    Navigator.of(ctx).pop(content);
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text(isFilesBackup ? 'Restore Backup' : 'Import Settings'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              OutlinedButton.icon(
+                icon: const Icon(Icons.upload_file),
+                label: const Text('Pick JSON File'),
+                onPressed: () async {
+                  final files = await FilePicker.pickFiles(
+                    type: FileType.custom,
+                    allowedExtensions: ['json', 'txt'],
+                  );
+                  if (files.isNotEmpty) {
+                    final f = files.first;
+                    final bytes = await f.readAsBytes();
+                    final content = utf8.decode(bytes);
+                    if (content.trim().isEmpty) {
+                      setDlg(() => pasteError = 'Selected file is empty');
+                      return;
+                    }
+                    if (ctx.mounted) {
+                      Navigator.of(ctx).pop(content);
+                    }
                   }
-                }
-              },
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: pasteCtrl,
-              maxLines: 5,
-              decoration: const InputDecoration(
-                border: OutlineInputBorder(),
-                hintText: 'Or paste exported JSON here...',
+                },
               ),
-            ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: pasteCtrl,
+                maxLines: 5,
+                onChanged: (_) {
+                  if (pasteError != null) setDlg(() => pasteError = null);
+                },
+                decoration: InputDecoration(
+                  border: const OutlineInputBorder(),
+                  hintText: 'Or paste exported JSON here...',
+                  errorText: pasteError,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('CANCEL')),
+            ElevatedButton(
+                onPressed: () {
+                  final trimmed = pasteCtrl.text.trim();
+                  if (trimmed.isEmpty) {
+                    setDlg(() => pasteError =
+                        'Please paste JSON data or pick a file');
+                    return;
+                  }
+                  Navigator.of(ctx).pop(trimmed);
+                },
+                child: const Text('APPLY')),
           ],
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('CANCEL')),
-          ElevatedButton(
-              onPressed: () => Navigator.of(ctx).pop(pasteCtrl.text.trim()),
-              child: const Text('APPLY')),
-        ],
       ),
     );
 
@@ -602,10 +621,19 @@ class _CalculationSettingsPageState extends State<_CalculationSettingsPage> {
             onTap: () async {
               final v = await _promptString(
                   context, 'Tax Rate (%)', '${s.taxRate}');
-              final d = double.tryParse(v ?? '');
-              if (d != null) {
-                widget.controller.updateSettings(s.copyWith(taxRate: d));
+              if (v == null) return;
+              final d = double.tryParse(v.trim());
+              if (d == null) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                        content:
+                            Text('Please enter a valid number for Tax Rate')),
+                  );
+                }
+                return;
               }
+              widget.controller.updateSettings(s.copyWith(taxRate: d));
             },
           ),
           ListTile(
@@ -631,10 +659,18 @@ class _CalculationSettingsPageState extends State<_CalculationSettingsPage> {
             onTap: () async {
               final v = await _promptString(
                   context, 'Subtotal keyword', s.subtotalKeyword);
-              if (v != null && v.trim().isNotEmpty) {
-                widget.controller
-                    .updateSettings(s.copyWith(subtotalKeyword: v.trim()));
+              if (v == null) return;
+              if (v.trim().isEmpty) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                        content: Text('Subtotal keyword cannot be empty')),
+                  );
+                }
+                return;
               }
+              widget.controller
+                  .updateSettings(s.copyWith(subtotalKeyword: v.trim()));
             },
           ),
           SwitchListTile(
@@ -1096,9 +1132,20 @@ class _AppearanceSettingsPageState extends State<_AppearanceSettingsPage> {
                     child: ListView(
                       children: CalcThemePresets.allPresets
                           .map((p) => ListTile(
-                                leading: CircleAvatar(
-                                  backgroundColor: Color(p.actionBarBg),
-                                  radius: 14,
+                                leading: Container(
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: Theme.of(ctx)
+                                          .colorScheme
+                                          .outlineVariant,
+                                      width: 1.2,
+                                    ),
+                                  ),
+                                  child: CircleAvatar(
+                                    backgroundColor: Color(p.actionBarBg),
+                                    radius: 14,
+                                  ),
                                 ),
                                 title: Text(p.presetName),
                                 onTap: () => Navigator.of(ctx).pop(p),

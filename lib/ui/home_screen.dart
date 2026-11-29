@@ -294,12 +294,45 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _showSaveDialog() async {
+    if (widget.controller.currentText.trim().isEmpty) {
+      await showDialog<void>(
+        context: context,
+        builder: (errCtx) => AlertDialog(
+          title: const Row(
+            children: [
+              Icon(Icons.error_outline, color: Colors.red),
+              SizedBox(width: 8),
+              Text('Empty File'),
+            ],
+          ),
+          content: const Text(
+            'Cannot save a file with empty data. Please enter calculations or notes first.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.of(errCtx).pop();
+                _openFilesScreen();
+              },
+              child: const Text('BROWSE FILES'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.of(errCtx).pop(),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
     final existing = widget.controller.currentFile;
     final titleCtrl = TextEditingController(
       text: existing?.title ??
           'Note ${DateTime.now().month}-${DateTime.now().day} ${DateTime.now().hour}:${DateTime.now().minute.toString().padLeft(2, '0')}',
     );
     String? selectedFolderId = existing?.folderId;
+    String? nameError;
 
     await showDialog(
       context: context,
@@ -312,13 +345,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               TextField(
                 controller: titleCtrl,
                 autofocus: true,
-                decoration: const InputDecoration(
+                onChanged: (_) {
+                  if (nameError != null) setDlg(() => nameError = null);
+                },
+                decoration: InputDecoration(
                   labelText: 'File Name',
-                  border: OutlineInputBorder(),
+                  errorText: nameError,
+                  border: const OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String?>(
+                isExpanded: true,
                 initialValue: selectedFolderId,
                 decoration: const InputDecoration(
                   labelText: 'Folder',
@@ -355,14 +393,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ElevatedButton(
               onPressed: () async {
                 final title = titleCtrl.text.trim();
-                if (title.isEmpty) return;
-                await widget.controller
-                    .saveCurrentAsFile(title, folderId: selectedFolderId);
-                if (ctx.mounted) Navigator.of(ctx).pop();
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Saved "$title"')),
-                  );
+                if (title.isEmpty) {
+                  setDlg(() => nameError = 'Please enter a file name');
+                  return;
+                }
+                if (widget.controller.currentText.trim().isEmpty) {
+                  setDlg(() => nameError = 'Cannot save empty data');
+                  return;
+                }
+                try {
+                  await widget.controller
+                      .saveCurrentAsFile(title, folderId: selectedFolderId);
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('Saved "$title"')),
+                    );
+                  }
+                } on FormatException catch (e) {
+                  setDlg(() => nameError = e.message);
                 }
               },
               child: const Text('SAVE'),
@@ -374,6 +423,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _showExportMenu() {
+    if (widget.controller.currentText.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Nothing to export — note is empty.'),
+        ),
+      );
+      return;
+    }
     showModalBottomSheet(
       context: context,
       builder: (ctx) => SafeArea(
@@ -554,7 +611,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               actions: [
                 IconButton(
                   icon: Icon(Icons.add_circle_outline,
-                      color: Color(theme.keypadMenuColor)),
+                      color: Color(theme.actionBarText)),
                   tooltip: 'New File',
                   onPressed: () async {
                     await widget.controller.newFile();

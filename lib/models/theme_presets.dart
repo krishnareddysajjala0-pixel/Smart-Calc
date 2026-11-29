@@ -161,6 +161,28 @@ class CalcThemeColors {
 
   bool get isDark => ThemeData.estimateBrightnessForColor(Color(editorBg)) ==
       Brightness.dark;
+
+  /// High-contrast accent safe to draw over an arbitrary [surface] color.
+  Color contrastAccentOn(Color surface) {
+    final bgDark =
+        ThemeData.estimateBrightnessForColor(surface) == Brightness.dark;
+    final accent = Color(keypadMenuColor);
+    final hsl = HSLColor.fromColor(accent);
+    if (!bgDark) {
+      return hsl.lightness > 0.42 ? hsl.withLightness(0.34).toColor() : accent;
+    }
+    return hsl.lightness < 0.55 ? hsl.withLightness(0.66).toColor() : accent;
+  }
+
+  /// High-contrast accent safe on light/dark Scaffold and Card surfaces.
+  Color get readableAccent => contrastAccentOn(
+      isDark ? const Color(0xFF1C1C1E) : Colors.white);
+
+  /// Legible icon/text foreground color on top of [readableAccent].
+  Color get readableAccentForeground =>
+      readableAccent.computeLuminance() > 0.42
+          ? const Color(0xFF1C1C1E)
+          : Colors.white;
 }
 
 /// Smart Calc iPhone-inspired Titanium & Obsidian themes + customizable presets.

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:krishcalc/main.dart';
 import 'package:krishcalc/models/app_settings.dart';
+import 'package:krishcalc/models/theme_presets.dart';
+import 'package:krishcalc/state/app_controller.dart';
 import 'package:krishcalc/ui/widgets/keypad_panel.dart';
 import 'package:krishcalc/ui/widgets/result_detail_dialog.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -179,5 +181,106 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.descendant(of: find.byType(KeypadPanel), matching: find.text('7')),
         findsOneWidget);
+  });
+
+  testWidgets(
+      'Bright mode New File + icon contrast and empty-file/form validation errors',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const KrishCalcApp());
+    await tester.pumpAndSettle();
+
+    // 1. Verify top '+' New File icon in bright mode uses crisp dark actionBarText
+    final addIconFinder = find.descendant(
+      of: find.byType(AppBar),
+      matching: find.byIcon(Icons.add_circle_outline),
+    );
+    expect(addIconFinder, findsOneWidget);
+    final addIcon = tester.widget<Icon>(addIconFinder);
+    expect(addIcon.color, Color(CalcThemePresets.iosTitanium.actionBarText));
+    expect(
+      addIcon.color,
+      isNot(Color(CalcThemePresets.iosTitanium.actionBarBg)),
+    );
+
+    // Verify all theme presets produce contrasting readableAccent & foreground
+    for (final preset in CalcThemePresets.allPresets) {
+      final accentLum = preset.readableAccent.computeLuminance();
+      final surfaceLum = preset.isDark ? 0.05 : 1.0;
+      expect((accentLum - surfaceLum).abs(), greaterThan(0.15),
+          reason: 'Accent for ${preset.presetName} must contrast with surface');
+      expect(preset.readableAccentForeground,
+          isNot(preset.readableAccent));
+    }
+
+    // 2. Saving empty note refuses to save and shows Empty File error dialog
+    await tester.tap(find.byTooltip('Save / Files'));
+    await tester.pumpAndSettle();
+    expect(find.text('Empty File'), findsOneWidget);
+    expect(
+      find.text(
+          'Cannot save a file with empty data. Please enter calculations or notes first.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+
+    // 3. Enter text -> Save dialog rejects blank File Name with inline error
+    await tester.enterText(find.byType(TextField).first, '100 + 25');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Save / Files'));
+    await tester.pumpAndSettle();
+    expect(find.text('Save Note'), findsOneWidget);
+    final fileNameField = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(fileNameField, '   ');
+    await tester.tap(find.text('SAVE'));
+    await tester.pumpAndSettle();
+    expect(find.text('Please enter a file name'), findsOneWidget);
+    expect(find.text('Save Note'), findsOneWidget);
+
+    // 4. Browse to Files -> New Folder with empty name shows inline error
+    await tester.tap(find.text('BROWSE FILES'));
+    await tester.pumpAndSettle();
+    expect(find.text('Files & History'), findsOneWidget);
+    await tester.tap(find.byTooltip('New Folder'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('CREATE'));
+    await tester.pumpAndSettle();
+    expect(find.text('Folder name cannot be empty'), findsOneWidget);
+    await tester.tap(find.text('CANCEL'));
+    await tester.pumpAndSettle();
+  });
+
+  test('AppController refuses saving empty note or blank title', () async {
+    SharedPreferences.setMockInitialValues({});
+    final controller = AppController();
+    await controller.init();
+
+    await expectLater(
+      () => controller.saveCurrentAsFile('EmptyTest'),
+      throwsA(isA<FormatException>()),
+    );
+    expect(controller.activeFiles, isEmpty);
+
+    controller.updateText('2 + 2');
+    await expectLater(
+      () => controller.saveCurrentAsFile('   '),
+      throwsA(isA<FormatException>()),
+    );
+    expect(controller.activeFiles, isEmpty);
+
+    final saved = await controller.saveCurrentAsFile('Valid Note');
+    expect(saved.title, 'Valid Note');
+    expect(controller.activeFiles.length, 1);
   });
 }

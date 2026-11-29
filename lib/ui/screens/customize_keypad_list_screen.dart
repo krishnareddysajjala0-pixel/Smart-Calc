@@ -113,8 +113,8 @@ class _CustomizeKeypadListScreenState extends State<CustomizeKeypadListScreen> {
         ],
       ),
       floatingActionButton: FloatingActionButton(
-        backgroundColor: Color(theme.actionBarBg),
-        foregroundColor: Color(theme.actionBarText),
+        backgroundColor: theme.readableAccent,
+        foregroundColor: theme.readableAccentForeground,
         onPressed: () => _createNew(),
         child: const Icon(Icons.add),
       ),
@@ -164,7 +164,8 @@ class _CustomizeKeypadListScreenState extends State<CustomizeKeypadListScreen> {
                 ),
                 Checkbox(
                   value: kp.enabled,
-                  activeColor: Color(theme.actionBarBg),
+                  activeColor: theme.readableAccent,
+                  checkColor: theme.readableAccentForeground,
                   onChanged: (val) async {
                     setState(() {
                       _list[i] = kp.copyWith(enabled: val ?? true);

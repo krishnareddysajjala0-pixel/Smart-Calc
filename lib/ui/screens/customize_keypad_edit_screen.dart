@@ -22,6 +22,7 @@ class _CustomizeKeypadEditScreenState extends State<CustomizeKeypadEditScreen> {
   late List<KeypadCell> _cells;
   late int _primaryCols;
   int _selectedIdx = 16;
+  String? _nameError;
 
   @override
   void initState() {
@@ -148,7 +149,9 @@ class _CustomizeKeypadEditScreenState extends State<CustomizeKeypadEditScreen> {
     Widget slotBox(String title, String slotKey, KeypadAction? action) {
       return Column(
         children: [
-          Text(title, style: TextStyle(color: Colors.grey.shade700)),
+          Text(title,
+              style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant)),
           const SizedBox(height: 4),
           InkWell(
             onTap: () => _assignSlot(slotKey),
@@ -189,7 +192,13 @@ class _CustomizeKeypadEditScreenState extends State<CustomizeKeypadEditScreen> {
             tooltip: 'Save Keypad',
             onPressed: () {
               final name = _nameCtrl.text.trim();
-              if (name.isEmpty) return;
+              if (name.isEmpty) {
+                setState(() => _nameError = 'Keypad name cannot be empty');
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Please enter a keypad name')),
+                );
+                return;
+              }
               Navigator.of(context).pop(
                 widget.initialConfig.copyWith(
                   name: name,
@@ -209,10 +218,14 @@ class _CustomizeKeypadEditScreenState extends State<CustomizeKeypadEditScreen> {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
             child: TextField(
               controller: _nameCtrl,
-              decoration: const InputDecoration(
+              onChanged: (_) {
+                if (_nameError != null) setState(() => _nameError = null);
+              },
+              decoration: InputDecoration(
                 labelText: 'Keypad Name',
+                errorText: _nameError,
                 focusedBorder: UnderlineInputBorder(
-                  borderSide: BorderSide(color: Color(0xFFFF9500), width: 2),
+                  borderSide: BorderSide(color: theme.readableAccent, width: 2),
                 ),
               ),
             ),
@@ -240,7 +253,7 @@ class _CustomizeKeypadEditScreenState extends State<CustomizeKeypadEditScreen> {
                     min: 0,
                     max: 5,
                     divisions: 5,
-                    activeColor: Color(theme.actionBarBg),
+                    activeColor: theme.readableAccent,
                     onChanged: (v) => setState(() => _primaryCols = v.round()),
                   ),
                 ),

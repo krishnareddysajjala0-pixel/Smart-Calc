@@ -250,10 +250,18 @@ class AppController extends ChangeNotifier {
   }
 
   Future<SavedNoteFile> saveCurrentAsFile(String title, {String? folderId}) async {
+    final trimmedTitle = title.trim();
+    if (trimmedTitle.isEmpty) {
+      throw const FormatException('Please enter a file name.');
+    }
+    if (_currentText.trim().isEmpty) {
+      throw const FormatException(
+          'Cannot save an empty file. Please enter calculations or text first.');
+    }
     final now = DateTime.now();
     final existingIdx = _files.indexWhere((f) => f.id == _currentFileId);
 
-    if (existingIdx != -1 && title == _files[existingIdx].title) {
+    if (existingIdx != -1 && trimmedTitle == _files[existingIdx].title) {
       final old = _files[existingIdx];
       final version = NoteVersion(
         id: now.microsecondsSinceEpoch.toString(),
@@ -276,7 +284,7 @@ class AppController extends ChangeNotifier {
 
     final file = SavedNoteFile(
       id: now.microsecondsSinceEpoch.toString(),
-      title: title,
+      title: trimmedTitle,
       content: _currentText,
       folderId: folderId,
       createdAt: now,
@@ -298,7 +306,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> quickSaveOpenFile() async {
-    if (_currentFileId == null) return;
+    if (_currentFileId == null || _currentText.trim().isEmpty) return;
     final f = currentFile;
     if (f == null) return;
     await saveCurrentAsFile(f.title, folderId: f.folderId);

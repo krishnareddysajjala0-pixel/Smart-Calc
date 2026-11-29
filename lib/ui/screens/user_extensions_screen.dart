@@ -66,8 +66,8 @@ class _UserExtensionsScreenState extends State<UserExtensionsScreen>
         ),
       ),
       floatingActionButton: FloatingActionButton(
-        backgroundColor: Color(theme.actionBarBg),
-        foregroundColor: Color(theme.actionBarText),
+        backgroundColor: theme.readableAccent,
+        foregroundColor: theme.readableAccentForeground,
         onPressed: () {
           switch (_tabCtrl.index) {
             case 0:
@@ -141,54 +141,82 @@ class _UserExtensionsScreenState extends State<UserExtensionsScreen>
     final valCtrl =
         TextEditingController(text: existing != null ? '${existing.value}' : '');
 
+    String? nameError;
+    String? valError;
     final saved = await showDialog<UserConstant>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(existing == null ? 'New Constant' : 'Edit Constant'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: nameCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Constant Name',
-                hintText: 'e.g. TAX',
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text(existing == null ? 'New Constant' : 'Edit Constant'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                onChanged: (_) {
+                  if (nameError != null) setDlg(() => nameError = null);
+                },
+                decoration: InputDecoration(
+                  labelText: 'Constant Name',
+                  hintText: 'e.g. TAX',
+                  errorText: nameError,
+                ),
               ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: valCtrl,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true, signed: true),
-              decoration: const InputDecoration(
-                labelText: 'Constant Value',
-                hintText: 'e.g. 0.08',
+              const SizedBox(height: 10),
+              TextField(
+                controller: valCtrl,
+                keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true, signed: true),
+                onChanged: (_) {
+                  if (valError != null) setDlg(() => valError = null);
+                },
+                decoration: InputDecoration(
+                  labelText: 'Constant Value',
+                  hintText: 'e.g. 0.08',
+                  errorText: valError,
+                ),
               ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('CANCEL')),
+            ElevatedButton(
+              onPressed: () {
+                final n = nameCtrl.text.trim();
+                final rawVal = valCtrl.text.trim();
+                final v = double.tryParse(rawVal);
+                String? nextNameErr;
+                String? nextValErr;
+                if (n.isEmpty) {
+                  nextNameErr = 'Constant name cannot be empty';
+                } else if (!RegExp(r'^[a-zA-Z_][a-zA-Z0-9_]*$').hasMatch(n)) {
+                  nextNameErr = 'Start with a letter or _; use letters/digits/_';
+                }
+                if (rawVal.isEmpty) {
+                  nextValErr = 'Value cannot be empty';
+                } else if (v == null) {
+                  nextValErr = 'Enter a valid number';
+                }
+                if (nextNameErr != null || nextValErr != null) {
+                  setDlg(() {
+                    nameError = nextNameErr;
+                    valError = nextValErr;
+                  });
+                  return;
+                }
+                Navigator.of(ctx).pop(UserConstant(
+                  id: existing?.id ??
+                      DateTime.now().microsecondsSinceEpoch.toString(),
+                  name: n,
+                  value: v!,
+                ));
+              },
+              child: const Text('SAVE'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('CANCEL')),
-          ElevatedButton(
-            onPressed: () {
-              final n = nameCtrl.text.trim();
-              final v = double.tryParse(valCtrl.text.trim());
-              if (!RegExp(r'^[a-zA-Z_][a-zA-Z0-9_]*$').hasMatch(n) ||
-                  v == null) {
-                return;
-              }
-              Navigator.of(ctx).pop(UserConstant(
-                id: existing?.id ??
-                    DateTime.now().microsecondsSinceEpoch.toString(),
-                name: n,
-                value: v,
-              ));
-            },
-            child: const Text('SAVE'),
-          ),
-        ],
       ),
     );
     if (saved != null) {
@@ -240,49 +268,68 @@ class _UserExtensionsScreenState extends State<UserExtensionsScreen>
   Future<void> _editAction({UserAction? existing, int? index}) async {
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final valCtrl = TextEditingController(text: existing?.value ?? '');
+    String? nameError;
+    String? valError;
     final saved = await showDialog<UserAction>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(existing == null ? 'New Action' : 'Edit Action'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: nameCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Action Name',
-                hintText: 'e.g. TAX',
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text(existing == null ? 'New Action' : 'Edit Action'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                onChanged: (_) {
+                  if (nameError != null) setDlg(() => nameError = null);
+                },
+                decoration: InputDecoration(
+                  labelText: 'Action Name',
+                  hintText: 'e.g. TAX',
+                  errorText: nameError,
+                ),
               ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: valCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Action Value',
-                hintText: 'e.g. + 8%',
+              const SizedBox(height: 10),
+              TextField(
+                controller: valCtrl,
+                onChanged: (_) {
+                  if (valError != null) setDlg(() => valError = null);
+                },
+                decoration: InputDecoration(
+                  labelText: 'Action Value',
+                  hintText: 'e.g. + 8%',
+                  errorText: valError,
+                ),
               ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('CANCEL')),
+            ElevatedButton(
+              onPressed: () {
+                final n = nameCtrl.text.trim();
+                final v = valCtrl.text;
+                if (n.isEmpty || v.trim().isEmpty) {
+                  setDlg(() {
+                    nameError = n.isEmpty ? 'Action name cannot be empty' : null;
+                    valError =
+                        v.trim().isEmpty ? 'Action value cannot be empty' : null;
+                  });
+                  return;
+                }
+                Navigator.of(ctx).pop(UserAction(
+                  id: existing?.id ??
+                      DateTime.now().microsecondsSinceEpoch.toString(),
+                  name: n,
+                  value: v,
+                ));
+              },
+              child: const Text('SAVE'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('CANCEL')),
-          ElevatedButton(
-            onPressed: () {
-              final n = nameCtrl.text.trim();
-              final v = valCtrl.text;
-              if (n.isEmpty || v.isEmpty) return;
-              Navigator.of(ctx).pop(UserAction(
-                id: existing?.id ??
-                    DateTime.now().microsecondsSinceEpoch.toString(),
-                name: n,
-                value: v,
-              ));
-            },
-            child: const Text('SAVE'),
-          ),
-        ],
       ),
     );
     if (saved != null) {
@@ -388,106 +435,145 @@ class _UserExtensionsScreenState extends State<UserExtensionsScreen>
 
     final saved = await showDialog<UserDefinedList>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlg) => AlertDialog(
-          title: Text(existing == null ? 'New List' : 'Edit List'),
-          content: SizedBox(
-            width: double.maxFinite,
-            height: 360,
-            child: Column(
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(labelText: 'List Name'),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    const Text('Items',
-                        style: TextStyle(fontWeight: FontWeight.bold)),
-                    const Spacer(),
-                    TextButton.icon(
-                      icon: const Icon(Icons.add, size: 18),
-                      label: const Text('Add Item'),
-                      onPressed: () async {
-                        final lc = TextEditingController();
-                        final vc = TextEditingController();
-                        final item = await showDialog<UserListItem>(
-                          context: ctx,
-                          builder: (ic) => AlertDialog(
-                            title: const Text('Add List Item'),
-                            content: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                TextField(
-                                    controller: lc,
-                                    decoration: const InputDecoration(
-                                        labelText: 'Label (e.g. 18% GST)')),
-                                TextField(
-                                    controller: vc,
-                                    decoration: const InputDecoration(
-                                        labelText: 'Value (e.g. + 18%)')),
-                              ],
-                            ),
-                            actions: [
-                              TextButton(
-                                  onPressed: () => Navigator.of(ic).pop(),
-                                  child: const Text('CANCEL')),
-                              ElevatedButton(
-                                onPressed: () {
-                                  if (lc.text.trim().isEmpty ||
-                                      vc.text.isEmpty) {
-                                    return;
-                                  }
-                                  Navigator.of(ic).pop(UserListItem(
-                                      label: lc.text.trim(), value: vc.text));
-                                },
-                                child: const Text('ADD'),
-                              ),
-                            ],
-                          ),
-                        );
-                        if (item != null) setDlg(() => items.add(item));
-                      },
+      builder: (ctx) {
+        String? listNameError;
+        return StatefulBuilder(
+          builder: (ctx, setDlg) => AlertDialog(
+            title: Text(existing == null ? 'New List' : 'Edit List'),
+            content: SizedBox(
+              width: double.maxFinite,
+              height: 360,
+              child: Column(
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    onChanged: (_) {
+                      if (listNameError != null) {
+                        setDlg(() => listNameError = null);
+                      }
+                    },
+                    decoration: InputDecoration(
+                      labelText: 'List Name',
+                      errorText: listNameError,
                     ),
-                  ],
-                ),
-                Expanded(
-                  child: ListView.builder(
-                    itemCount: items.length,
-                    itemBuilder: (_, idx) => ListTile(
-                      dense: true,
-                      title: Text(items[idx].label),
-                      subtitle: Text(items[idx].value),
-                      trailing: IconButton(
-                        icon: const Icon(Icons.close, size: 18),
-                        onPressed: () => setDlg(() => items.removeAt(idx)),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      const Text('Items',
+                          style: TextStyle(fontWeight: FontWeight.bold)),
+                      const Spacer(),
+                      TextButton.icon(
+                        icon: const Icon(Icons.add, size: 18),
+                        label: const Text('Add Item'),
+                        onPressed: () async {
+                          final lc = TextEditingController();
+                          final vc = TextEditingController();
+                          String? labelError;
+                          String? valError;
+                          final item = await showDialog<UserListItem>(
+                            context: ctx,
+                            builder: (ic) => StatefulBuilder(
+                              builder: (ic, setItemDlg) => AlertDialog(
+                                title: const Text('Add List Item'),
+                                content: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    TextField(
+                                        controller: lc,
+                                        onChanged: (_) {
+                                          if (labelError != null) {
+                                            setItemDlg(() => labelError = null);
+                                          }
+                                        },
+                                        decoration: InputDecoration(
+                                            labelText: 'Label (e.g. 18% GST)',
+                                            errorText: labelError)),
+                                    TextField(
+                                        controller: vc,
+                                        onChanged: (_) {
+                                          if (valError != null) {
+                                            setItemDlg(() => valError = null);
+                                          }
+                                        },
+                                        decoration: InputDecoration(
+                                            labelText: 'Value (e.g. + 18%)',
+                                            errorText: valError)),
+                                  ],
+                                ),
+                                actions: [
+                                  TextButton(
+                                      onPressed: () => Navigator.of(ic).pop(),
+                                      child: const Text('CANCEL')),
+                                  ElevatedButton(
+                                    onPressed: () {
+                                      if (lc.text.trim().isEmpty ||
+                                          vc.text.trim().isEmpty) {
+                                        setItemDlg(() {
+                                          labelError = lc.text.trim().isEmpty
+                                              ? 'Label cannot be empty'
+                                              : null;
+                                          valError = vc.text.trim().isEmpty
+                                              ? 'Value cannot be empty'
+                                              : null;
+                                        });
+                                        return;
+                                      }
+                                      Navigator.of(ic).pop(UserListItem(
+                                          label: lc.text.trim(),
+                                          value: vc.text));
+                                    },
+                                    child: const Text('ADD'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                          if (item != null) setDlg(() => items.add(item));
+                        },
+                      ),
+                    ],
+                  ),
+                  Expanded(
+                    child: ListView.builder(
+                      itemCount: items.length,
+                      itemBuilder: (_, idx) => ListTile(
+                        dense: true,
+                        title: Text(items[idx].label),
+                        subtitle: Text(items[idx].value),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.close, size: 18),
+                          onPressed: () => setDlg(() => items.removeAt(idx)),
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('CANCEL')),
+              ElevatedButton(
+                onPressed: () {
+                  if (nameCtrl.text.trim().isEmpty) {
+                    setDlg(() => listNameError = 'List name cannot be empty');
+                    return;
+                  }
+                  Navigator.of(ctx).pop(UserDefinedList(
+                    id: existing?.id ??
+                        DateTime.now().microsecondsSinceEpoch.toString(),
+                    name: nameCtrl.text.trim(),
+                    items: items,
+                  ));
+                },
+                child: const Text('SAVE'),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('CANCEL')),
-            ElevatedButton(
-              onPressed: () {
-                if (nameCtrl.text.trim().isEmpty) return;
-                Navigator.of(ctx).pop(UserDefinedList(
-                  id: existing?.id ??
-                      DateTime.now().microsecondsSinceEpoch.toString(),
-                  name: nameCtrl.text.trim(),
-                  items: items,
-                ));
-              },
-              child: const Text('SAVE'),
-            ),
-          ],
-        ),
-      ),
+        );
+      },
     );
 
     if (saved != null) {
@@ -610,7 +696,18 @@ class _UserFunctionWizardScreenState extends State<_UserFunctionWizardScreen> {
 
   void _complete() {
     final fnName = _nameCtrl.text.trim();
-    if (!RegExp(r'^[a-zA-Z_][a-zA-Z0-9_]*$').hasMatch(fnName)) return;
+    final idRegex = RegExp(r'^[a-zA-Z_][a-zA-Z0-9_]*$');
+    if (!idRegex.hasMatch(fnName)) {
+      setState(() => _step = 0);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(fnName.isEmpty
+              ? 'Function name cannot be empty.'
+              : 'Function name must start with a letter or _ and contain only letters/digits/_.'),
+        ),
+      );
+      return;
+    }
     final params = List.generate(
       _paramCount,
       (i) => UserFunctionParam(
@@ -618,6 +715,25 @@ class _UserFunctionWizardScreenState extends State<_UserFunctionWizardScreen> {
         description: _paramDescCtrls[i].text.trim(),
       ),
     );
+    for (int i = 0; i < params.length; i++) {
+      if (!idRegex.hasMatch(params[i].name)) {
+        setState(() => _step = 1);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+                'Parameter ${i + 1} must have a valid identifier name.'),
+          ),
+        );
+        return;
+      }
+    }
+    if (_codeCtrl.text.trim().isEmpty) {
+      setState(() => _step = 2);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Function code body cannot be empty.')),
+      );
+      return;
+    }
     Navigator.of(context).pop(UserFunction(
       id: widget.existing?.id ??
           DateTime.now().microsecondsSinceEpoch.toString(),
@@ -662,14 +778,18 @@ class _UserFunctionWizardScreenState extends State<_UserFunctionWizardScreen> {
                       CircleAvatar(
                         radius: 12,
                         backgroundColor: (done || active)
-                            ? Color(theme.actionBarBg)
-                            : Colors.grey.shade400,
+                            ? theme.readableAccent
+                            : Theme.of(context).colorScheme.outline,
                         child: done
-                            ? const Icon(Icons.check,
-                                size: 14, color: Colors.white)
+                            ? Icon(Icons.check,
+                                size: 14,
+                                color: theme.readableAccentForeground)
                             : Text('${i + 1}',
-                                style: const TextStyle(
-                                    fontSize: 12, color: Colors.white)),
+                                style: TextStyle(
+                                    fontSize: 12,
+                                    color: active
+                                        ? theme.readableAccentForeground
+                                        : Colors.white)),
                       ),
                       const SizedBox(width: 4),
                       Expanded(

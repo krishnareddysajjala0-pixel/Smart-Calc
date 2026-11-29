@@ -57,12 +57,12 @@ class _KrishCalcAppState extends State<KrishCalcApp> {
       themeMode: mode,
       theme: ThemeData(
         useMaterial3: true,
-        colorSchemeSeed: Color(s.lightTheme.actionBarBg),
+        colorSchemeSeed: s.lightTheme.readableAccent,
         brightness: Brightness.light,
       ),
       darkTheme: ThemeData(
         useMaterial3: true,
-        colorSchemeSeed: Color(s.darkTheme.actionBarBg),
+        colorSchemeSeed: s.darkTheme.readableAccent,
         brightness: Brightness.dark,
       ),
       home: !_controller.isLoaded

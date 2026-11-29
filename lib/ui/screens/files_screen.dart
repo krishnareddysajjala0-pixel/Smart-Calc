@@ -46,26 +46,40 @@ class _FilesScreenState extends State<FilesScreen>
 
   Future<void> _createFolderDialog() async {
     final ctrl = TextEditingController();
+    String? errorText;
     final name = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('New Folder'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Folder Name',
-            border: OutlineInputBorder(),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: const Text('New Folder'),
+          content: TextField(
+            controller: ctrl,
+            autofocus: true,
+            onChanged: (_) {
+              if (errorText != null) setDlg(() => errorText = null);
+            },
+            decoration: InputDecoration(
+              labelText: 'Folder Name',
+              errorText: errorText,
+              border: const OutlineInputBorder(),
+            ),
           ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('CANCEL')),
+            ElevatedButton(
+                onPressed: () {
+                  final next = ctrl.text.trim();
+                  if (next.isEmpty) {
+                    setDlg(() => errorText = 'Folder name cannot be empty');
+                    return;
+                  }
+                  Navigator.of(ctx).pop(next);
+                },
+                child: const Text('CREATE')),
+          ],
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('CANCEL')),
-          ElevatedButton(
-              onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
-              child: const Text('CREATE')),
-        ],
       ),
     );
     if (name != null && name.isNotEmpty) {
@@ -130,23 +144,40 @@ class _FilesScreenState extends State<FilesScreen>
 
   Future<void> _renameFileDialog(SavedNoteFile file) async {
     final ctrl = TextEditingController(text: file.title);
+    String? errorText;
     final next = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Rename File'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(border: OutlineInputBorder()),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: const Text('Rename File'),
+          content: TextField(
+            controller: ctrl,
+            autofocus: true,
+            onChanged: (_) {
+              if (errorText != null) setDlg(() => errorText = null);
+            },
+            decoration: InputDecoration(
+              labelText: 'File Name',
+              errorText: errorText,
+              border: const OutlineInputBorder(),
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('CANCEL')),
+            ElevatedButton(
+                onPressed: () {
+                  final trimmed = ctrl.text.trim();
+                  if (trimmed.isEmpty) {
+                    setDlg(() => errorText = 'File name cannot be empty');
+                    return;
+                  }
+                  Navigator.of(ctx).pop(trimmed);
+                },
+                child: const Text('RENAME')),
+          ],
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('CANCEL')),
-          ElevatedButton(
-              onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
-              child: const Text('RENAME')),
-        ],
       ),
     );
     if (next != null && next.isNotEmpty) {
@@ -178,8 +209,8 @@ class _FilesScreenState extends State<FilesScreen>
       ),
       floatingActionButton: _tabCtrl.index == 0
           ? FloatingActionButton(
-              backgroundColor: Color(theme.actionBarBg),
-              foregroundColor: Color(theme.actionBarText),
+              backgroundColor: theme.readableAccent,
+              foregroundColor: theme.readableAccentForeground,
               onPressed: _createFolderDialog,
               tooltip: 'New Folder',
               child: const Icon(Icons.create_new_folder),
@@ -218,7 +249,7 @@ class _FilesScreenState extends State<FilesScreen>
       children: [
         if (_activeFolderId != null)
           Material(
-            color: Colors.grey.shade100,
+            color: Theme.of(context).colorScheme.surfaceContainerHighest,
             child: ListTile(
               dense: true,
               leading: const Icon(Icons.arrow_upward),

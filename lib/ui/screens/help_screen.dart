@@ -23,7 +23,7 @@ class HelpScreen extends StatelessWidget {
                   style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
-                      color: Color(theme.actionBarBg))),
+                      color: theme.readableAccent)),
               const SizedBox(height: 8),
               ...lines.map((l) => Padding(
                     padding: const EdgeInsets.only(bottom: 5),

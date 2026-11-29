@@ -140,8 +140,7 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.lock_outline,
-                  size: 46, color: Color(theme.actionBarBg)),
+              Icon(Icons.lock_outline, size: 46, color: theme.readableAccent),
               const SizedBox(height: 14),
               Text(prompt,
                   style: const TextStyle(
@@ -158,10 +157,10 @@ class _PasscodeScreenState extends State<PasscodeScreen> {
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: i < _pin.length
-                          ? Color(theme.actionBarBg)
+                          ? theme.readableAccent
                           : Colors.transparent,
                       border: Border.all(
-                          color: Color(theme.actionBarBg), width: 2),
+                          color: theme.readableAccent, width: 2),
                     ),
                   ),
                 ),
