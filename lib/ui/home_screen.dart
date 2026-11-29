@@ -43,7 +43,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _editorCtrl = SyntaxTextController(
       calcEngine: widget.controller.calcEngine,
       settings: widget.controller.settings,
-      themeColors: CalcThemePresets.smartIndigo,
+      themeColors: CalcThemePresets.iosTitanium,
       text: widget.controller.currentText,
     );
     widget.controller.addListener(_onControllerChanged);
@@ -492,29 +492,69 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     return Scaffold(
       key: _scaffoldKey,
-      backgroundColor: Color(theme.editorBg),
+      backgroundColor: Color(theme.frameColor),
       appBar: settings.showActionBar
           ? AppBar(
               backgroundColor: Color(theme.actionBarBg),
               foregroundColor: Color(theme.actionBarText),
-              elevation: 2,
+              surfaceTintColor: Colors.transparent,
+              elevation: 0,
+              scrolledUnderElevation: 0,
+              bottom: PreferredSize(
+                preferredSize: const Size.fromHeight(0.7),
+                child: Container(
+                  height: 0.7,
+                  color: Color(theme.buttonBorder).withAlpha(180),
+                ),
+              ),
               leading: IconButton(
                 icon: const Icon(Icons.menu),
                 onPressed: () => _scaffoldKey.currentState?.openDrawer(),
               ),
-              title: Text(
-                titleText,
-                overflow: settings.ellipsizeLongFilename
-                    ? TextOverflow.ellipsis
-                    : TextOverflow.clip,
-                style: TextStyle(
-                  color: Color(theme.actionBarText),
-                  fontWeight: FontWeight.w500,
-                ),
+              title: Row(
+                children: [
+                  Container(
+                    width: 26,
+                    height: 26,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [Color(0xFFFF9F0A), Color(0xFFFF6B00)],
+                      ),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    alignment: Alignment.center,
+                    child: const Text(
+                      '=',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        height: 1.0,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Text(
+                      titleText,
+                      overflow: settings.ellipsizeLongFilename
+                          ? TextOverflow.ellipsis
+                          : TextOverflow.clip,
+                      style: TextStyle(
+                        color: Color(theme.actionBarText),
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                  ),
+                ],
               ),
               actions: [
                 IconButton(
-                  icon: const Icon(Icons.add),
+                  icon: Icon(Icons.add_circle_outline,
+                      color: Color(theme.keypadMenuColor)),
                   tooltip: 'New File',
                   onPressed: () async {
                     await widget.controller.newFile();
@@ -527,12 +567,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   },
                 ),
                 IconButton(
-                  icon: const Icon(Icons.create_new_folder),
+                  icon: const Icon(Icons.create_new_folder_outlined),
                   tooltip: 'Save / Files',
                   onPressed: _showSaveDialog,
                 ),
                 IconButton(
-                  icon: const Icon(Icons.settings),
+                  icon: const Icon(Icons.settings_outlined),
                   tooltip: 'Settings',
                   onPressed: _openSettingsScreen,
                 ),
@@ -634,234 +674,266 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final rawLines = _editorCtrl.text.split('\n');
     final caretLine = _currentCaretLineIndex(_editorCtrl.text, _editorCtrl.selection);
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final totalW = constraints.maxWidth;
-        final gutterW = settings.showLineNumbers ? 34.0 : 0.0;
-        final usableW = math.max(120.0, totalW - gutterW - 2.0);
-        final editorColW = usableW * 0.68;
-        final resultsColW = usableW * 0.32;
-        final editorInnerW = math.max(40.0, editorColW - 16.0);
-
-        // Compute exact top offset & height of each logical line using TextPainter
-        final lineHeights = <double>[];
-        final lineTops = <double>[];
-        double curY = 8.0; // matches top padding of TextField
-
-        for (int i = 0; i < rawLines.length; i++) {
-          lineTops.add(curY);
-          final lineText = rawLines[i];
-          double h = singleLineHeight;
-          if (lineText.isNotEmpty) {
-            final tp = TextPainter(
-              text: TextSpan(text: lineText, style: textStyle),
-              strutStyle: strutStyle,
-              textDirection: TextDirection.ltr,
-            )..layout(maxWidth: editorInnerW);
-            h = math.max(singleLineHeight, tp.height);
-          }
-          lineHeights.add(h);
-          curY += h;
-        }
-
-        final contentHeight = curY + 8.0;
-        final minViewportHeight = constraints.maxHeight;
-        final sheetHeight = math.max(contentHeight, minViewportHeight);
-        final extraGutterLines =
-            ((sheetHeight - curY) / singleLineHeight).floor().clamp(0, 80);
-
-        return SingleChildScrollView(
-          controller: _sheetScrollCtrl,
-          child: SizedBox(
-            height: sheetHeight,
-            child: CustomPaint(
-              painter: _SheetLinesPainter(
-                lineTops: lineTops,
-                lineHeights: lineHeights,
-                singleLineHeight: singleLineHeight,
-                sheetHeight: sheetHeight,
-                caretLine: settings.caretRowHighlighting ? caretLine : -1,
-                caretColor: Color(theme.caretRowBg),
-                showRuledLine: settings.showRuledLine,
-                ruledColor: Color(theme.ruledLineColor),
-                gutterWidth: gutterW,
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (settings.showLineNumbers)
-                    Container(
-                      width: gutterW,
-                      height: sheetHeight,
-                      color: Color(theme.lineNoBg).withAlpha(
-                          settings.caretRowHighlighting ? 220 : 255),
-                      child: Stack(
-                        children: [
-                          for (int i = 0; i < rawLines.length; i++)
-                            Positioned(
-                              top: lineTops[i],
-                              left: 0,
-                              right: 0,
-                              height: singleLineHeight,
-                              child: InkWell(
-                                onTap: () => _insertTextAtCursor(
-                                    '${settings.lineRefSymbol}${i + 1}'),
-                                child: Container(
-                                  alignment: Alignment.centerRight,
-                                  padding: const EdgeInsets.only(right: 6),
-                                  child: Text(
-                                    '${i + 1}',
-                                    style: TextStyle(
-                                      fontSize: settings.lineNoTextSize,
-                                      fontFamily: fontFam,
-                                      color: Color(theme.lineNoText),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          for (int e = 0; e < extraGutterLines; e++)
-                            Positioned(
-                              top: curY + e * singleLineHeight,
-                              left: 0,
-                              right: 0,
-                              height: singleLineHeight,
-                              child: Container(
-                                alignment: Alignment.centerRight,
-                                padding: const EdgeInsets.only(right: 6),
-                                child: Text(
-                                  '${rawLines.length + e + 1}',
-                                  style: TextStyle(
-                                    fontSize: settings.lineNoTextSize,
-                                    fontFamily: fontFam,
-                                    color: Color(theme.lineNoText),
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  if (settings.showLineNumbers)
-                    Container(
-                      width: 1,
-                      height: sheetHeight,
-                      color: Color(theme.frameColor),
-                    ),
-                  // Editor Column
-                  SizedBox(
-                    width: editorColW,
-                    height: sheetHeight,
-                    child: TextField(
-                      key: ValueKey('editor_${_isTextKeyboardMode ? 'abc' : '123'}'),
-                      controller: _editorCtrl,
-                      focusNode: _editorFocus,
-                      maxLines: null,
-                      keyboardType: _isTextKeyboardMode
-                          ? TextInputType.multiline
-                          : TextInputType.none,
-                      textInputAction: TextInputAction.newline,
-                      onTap: () {
-                        if (_isTextKeyboardMode) {
-                          SystemChannels.textInput.invokeMethod('TextInput.show');
-                        }
-                      },
-                      style: textStyle,
-                      strutStyle: strutStyle,
-                      cursorColor: Color(theme.actionBarBg),
-                      decoration: const InputDecoration(
-                        border: InputBorder.none,
-                        isDense: true,
-                        contentPadding:
-                            EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                      ),
-                      onChanged: (val) {
-                        widget.controller.updateText(
-                          val,
-                          prevSelection: _editorCtrl.selection,
-                        );
-                      },
-                    ),
-                  ),
-                  // Vertical Divider between Editor and Results
-                  Container(
-                    width: 1,
-                    height: sheetHeight,
-                    color: Color(theme.frameColor),
-                  ),
-                  // Results Column
-                  SizedBox(
-                    width: resultsColW,
-                    height: sheetHeight,
-                    child: Stack(
-                      children: [
-                        for (int i = 0; i < eval.lines.length; i++)
-                          if (i < lineTops.length &&
-                              eval.lines[i].formattedResult.isNotEmpty)
-                            Positioned(
-                              top: lineTops[i],
-                              left: 0,
-                              right: 0,
-                              height: lineHeights[i],
-                              child: InkWell(
-                                onTap: () {
-                                  final r = eval.lines[i];
-                                  if (r.hasNumericResult) {
-                                    showDialog(
-                                      context: context,
-                                      builder: (_) => ResultDetailDialog(
-                                        lineNumber: r.lineNumber,
-                                        value: r.value!,
-                                        settings: settings,
-                                        theme: theme,
-                                        onInsertLineRef: () =>
-                                            _insertTextAtCursor(
-                                                '${settings.lineRefSymbol}${r.lineNumber}'),
-                                      ),
-                                    );
-                                  }
-                                },
-                                child: Padding(
-                                  padding:
-                                      const EdgeInsets.symmetric(horizontal: 6),
-                                  child: Align(
-                                    alignment: settings.resultAlignment ==
-                                            ResultAlignment.left
-                                        ? Alignment.topLeft
-                                        : Alignment.topRight,
-                                    child: Text(
-                                      eval.lines[i].formattedResult,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: settings.resultTextSize,
-                                        fontFamily: fontFam,
-                                        height: 1.4,
-                                        fontWeight: eval.lines[i].isSubtotal ||
-                                                eval.lines[i].isTotalKeyword
-                                            ? FontWeight.w600
-                                            : FontWeight.normal,
-                                        color: (eval.lines[i].value ?? 0) < 0
-                                            ? Color(theme.editorNegativeText)
-                                            : (eval.lines[i].isIntermediate
-                                                ? Color(theme.editorText)
-                                                    .withAlpha(170)
-                                                : Color(theme.editorText)),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
+    return Container(
+      margin: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+      decoration: BoxDecoration(
+        color: Color(theme.editorBg),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: Color(theme.buttonBorder).withAlpha(theme.isDark ? 120 : 180),
+          width: 0.8,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withAlpha(theme.isDark ? 65 : 14),
+            blurRadius: 16,
+            offset: const Offset(0, 4),
           ),
-        );
-      },
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final totalW = constraints.maxWidth;
+            final gutterW = settings.showLineNumbers ? 38.0 : 0.0;
+            final usableW = math.max(120.0, totalW - gutterW - 2.0);
+            final editorColW = usableW * 0.67;
+            final resultsColW = usableW * 0.33;
+            final editorInnerW = math.max(40.0, editorColW - 18.0);
+
+            // Compute exact top offset & height of each logical line using TextPainter
+            final lineHeights = <double>[];
+            final lineTops = <double>[];
+            double curY = 10.0; // matches top padding of TextField
+
+            for (int i = 0; i < rawLines.length; i++) {
+              lineTops.add(curY);
+              final lineText = rawLines[i];
+              double h = singleLineHeight;
+              if (lineText.isNotEmpty) {
+                final tp = TextPainter(
+                  text: TextSpan(text: lineText, style: textStyle),
+                  strutStyle: strutStyle,
+                  textDirection: TextDirection.ltr,
+                )..layout(maxWidth: editorInnerW);
+                h = math.max(singleLineHeight, tp.height);
+              }
+              lineHeights.add(h);
+              curY += h;
+            }
+
+            final contentHeight = curY + 12.0;
+            final minViewportHeight = constraints.maxHeight;
+            final sheetHeight = math.max(contentHeight, minViewportHeight);
+
+            return SingleChildScrollView(
+              controller: _sheetScrollCtrl,
+              child: SizedBox(
+                height: sheetHeight,
+                child: CustomPaint(
+                  painter: _SheetLinesPainter(
+                    lineTops: lineTops,
+                    lineHeights: lineHeights,
+                    singleLineHeight: singleLineHeight,
+                    sheetHeight: sheetHeight,
+                    caretLine: settings.caretRowHighlighting ? caretLine : -1,
+                    caretColor: Color(theme.caretRowBg),
+                    showRuledLine: settings.showRuledLine,
+                    ruledColor: Color(theme.ruledLineColor),
+                    gutterWidth: gutterW,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (settings.showLineNumbers)
+                        Container(
+                          width: gutterW,
+                          height: sheetHeight,
+                          color: Color(theme.lineNoBg).withAlpha(
+                              settings.caretRowHighlighting ? 225 : 255),
+                          child: Stack(
+                            children: [
+                              // Dynamic serial numbers: show ONLY active lines (1..rawLines.length);
+                              // advancing to a new line reveals the next serial number automatically.
+                              for (int i = 0; i < rawLines.length; i++)
+                                Positioned(
+                                  top: lineTops[i],
+                                  left: 4,
+                                  right: 4,
+                                  height: singleLineHeight,
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(8),
+                                    onTap: () => _insertTextAtCursor(
+                                        '${settings.lineRefSymbol}${i + 1}'),
+                                    child: Container(
+                                      alignment: Alignment.center,
+                                      decoration: (i == caretLine &&
+                                              settings.caretRowHighlighting)
+                                          ? BoxDecoration(
+                                              color: Color(theme.keypadMenuColor)
+                                                  .withAlpha(28),
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                            )
+                                          : null,
+                                      child: Text(
+                                        '${i + 1}',
+                                        style: TextStyle(
+                                          fontSize: settings.lineNoTextSize - 1,
+                                          fontFamily: fontFam,
+                                          fontWeight: i == caretLine
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                          color: i == caretLine
+                                              ? Color(theme.keypadMenuColor)
+                                              : Color(theme.lineNoText),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      if (settings.showLineNumbers)
+                        Container(
+                          width: 0.8,
+                          height: sheetHeight,
+                          color: Color(theme.ruledLineColor).withAlpha(160),
+                        ),
+                      // Editor Column
+                      SizedBox(
+                        width: editorColW,
+                        height: sheetHeight,
+                        child: TextField(
+                          key: ValueKey(
+                              'editor_${_isTextKeyboardMode ? 'abc' : '123'}'),
+                          controller: _editorCtrl,
+                          focusNode: _editorFocus,
+                          maxLines: null,
+                          keyboardType: _isTextKeyboardMode
+                              ? TextInputType.multiline
+                              : TextInputType.none,
+                          textInputAction: TextInputAction.newline,
+                          onTap: () {
+                            if (_isTextKeyboardMode) {
+                              SystemChannels.textInput
+                                  .invokeMethod('TextInput.show');
+                            }
+                          },
+                          style: textStyle,
+                          strutStyle: strutStyle,
+                          cursorColor: Color(theme.keypadMenuColor),
+                          decoration: const InputDecoration(
+                            border: InputBorder.none,
+                            isDense: true,
+                            contentPadding: EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 10),
+                          ),
+                          onChanged: (val) {
+                            widget.controller.updateText(
+                              val,
+                              prevSelection: _editorCtrl.selection,
+                            );
+                          },
+                        ),
+                      ),
+                      // Soft Divider between Editor and Results
+                      Container(
+                        width: 0.8,
+                        height: sheetHeight,
+                        color: Color(theme.ruledLineColor).withAlpha(160),
+                      ),
+                      // Results Column
+                      SizedBox(
+                        width: resultsColW,
+                        height: sheetHeight,
+                        child: Stack(
+                          children: [
+                            for (int i = 0; i < eval.lines.length; i++)
+                              if (i < lineTops.length &&
+                                  eval.lines[i].formattedResult.isNotEmpty)
+                                Positioned(
+                                  top: lineTops[i],
+                                  left: 0,
+                                  right: 0,
+                                  height: lineHeights[i],
+                                  child: InkWell(
+                                    onTap: () {
+                                      final r = eval.lines[i];
+                                      if (r.hasNumericResult) {
+                                        showDialog(
+                                          context: context,
+                                          builder: (_) => ResultDetailDialog(
+                                            lineNumber: r.lineNumber,
+                                            value: r.value!,
+                                            settings: settings,
+                                            theme: theme,
+                                            onInsertLineRef: () =>
+                                                _insertTextAtCursor(
+                                                    '${settings.lineRefSymbol}${r.lineNumber}'),
+                                          ),
+                                        );
+                                      }
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 10),
+                                      child: Align(
+                                        alignment: settings.resultAlignment ==
+                                                ResultAlignment.left
+                                            ? Alignment.topLeft
+                                            : Alignment.topRight,
+                                        child: Text(
+                                          eval.lines[i].formattedResult,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: settings.resultTextSize,
+                                            fontFamily: fontFam,
+                                            height: 1.4,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures()
+                                            ],
+                                            fontWeight: eval
+                                                        .lines[i].isSubtotal ||
+                                                    eval.lines[i]
+                                                        .isTotalKeyword
+                                                ? FontWeight.w700
+                                                : FontWeight.w500,
+                                            color: (eval.lines[i].value ?? 0) < 0
+                                                ? Color(
+                                                    theme.editorNegativeText)
+                                                : ((eval.lines[i].isSubtotal ||
+                                                        eval.lines[i]
+                                                            .isTotalKeyword)
+                                                    ? Color(
+                                                        theme.keypadMenuColor)
+                                                    : (eval.lines[i]
+                                                            .isIntermediate
+                                                        ? Color(theme
+                                                                .editorText)
+                                                            .withAlpha(160)
+                                                        : Color(theme
+                                                            .editorText))),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 
@@ -910,12 +982,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   width: 42,
                   height: 42,
                   decoration: BoxDecoration(
-                    gradient: LinearGradient(
+                    gradient: const LinearGradient(
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                       colors: [
-                        Color(theme.actionBarBg),
-                        Color(theme.swipeEffectColor),
+                        Color(0xFFFF9F0A),
+                        Color(0xFFFF6B00),
                       ],
                     ),
                     borderRadius: BorderRadius.circular(12),
@@ -1117,13 +1189,7 @@ class _SheetLinesPainter extends CustomPainter {
         ..strokeWidth = 0.8;
       for (int i = 0; i < lineTops.length; i++) {
         final y = lineTops[i] + lineHeights[i];
-        canvas.drawLine(Offset(0, y), Offset(size.width, y), linePaint);
-      }
-      double y = (lineTops.isEmpty ? 8.0 : lineTops.last + lineHeights.last) +
-          singleLineHeight;
-      while (y < sheetHeight) {
-        canvas.drawLine(Offset(0, y), Offset(size.width, y), linePaint);
-        y += singleLineHeight;
+        canvas.drawLine(Offset(gutterWidth, y), Offset(size.width, y), linePaint);
       }
     }
   }

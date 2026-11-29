@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:krishcalc/main.dart';
+import 'package:krishcalc/models/app_settings.dart';
 import 'package:krishcalc/ui/widgets/keypad_panel.dart';
 import 'package:krishcalc/ui/widgets/result_detail_dialog.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -22,6 +23,16 @@ void main() {
     expect(find.text('Smart Calc'), findsOneWidget);
     expect(find.text('123'), findsOneWidget);
     expect(find.text('ABC'), findsOneWidget);
+
+    // Verify dynamic line serial numbers: only line 1 appears initially,
+    // and moving to next line reveals line 2 automatically.
+    expect(const AppSettings().playSoundOnTouch, isTrue);
+    expect(find.text('1'), findsWidgets);
+    expect(find.text('2'), findsOneWidget); // only keypad '2', not line 2 gutter yet
+    await tester.enterText(find.byType(TextField).first, '100\n200');
+    await tester.pumpAndSettle();
+    expect(find.text('2'), findsNWidgets(2)); // keypad '2' + line 2 serial number
+    expect(find.text('3'), findsOneWidget); // only keypad '3', not line 3 gutter
 
     // Enter Play Store shopping comparison directly in the editor
     await tester.enterText(

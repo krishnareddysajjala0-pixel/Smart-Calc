@@ -238,7 +238,7 @@ class _FilesScreenState extends State<FilesScreen>
                     ...childFolders.map(
                       (folder) => ListTile(
                         leading: const Icon(Icons.folder,
-                            color: Color(0xFF3949AB)),
+                            color: Color(0xFFFF9500)),
                         title: Text(folder.name,
                             style: const TextStyle(fontWeight: FontWeight.w500)),
                         subtitle: Text(

@@ -158,7 +158,7 @@ class AppSettings {
     this.roundingBehavior = RoundingBehavior.halfUp,
     this.resultDisplayFormat = ResultDisplayFormat.commaDot,
     this.dateFormat = 'yyyy/MM/dd',
-    this.resultAlignment = ResultAlignment.left,
+    this.resultAlignment = ResultAlignment.right,
     this.fixDecimalPlaces = false,
     this.lineRefSymbol = '\$',
     this.subtotalKeyword = 'Subtotal',
@@ -179,7 +179,7 @@ class AppSettings {
     this.keyArrangement = KeyArrangement.calculator,
     this.buttonTextSize = KeypadButtonSize.medium,
     this.vibrateOnTouch = true,
-    this.playSoundOnTouch = false,
+    this.playSoundOnTouch = true,
     this.subButtonCaption = SubButtonCaption.ellipsis,
     this.subButtonInputMethod = SubButtonInputMethod.longTap,
     this.usePopupKeypad = true,
@@ -194,8 +194,8 @@ class AppSettings {
     this.passcode = '',
     this.biometricEnabled = false,
     this.appThemeMode = AppThemeMode.light,
-    this.lightTheme = CalcThemePresets.smartIndigo,
-    this.darkTheme = CalcThemePresets.smartMidnight,
+    this.lightTheme = CalcThemePresets.iosTitanium,
+    this.darkTheme = CalcThemePresets.iosObsidian,
   });
 
   CalcThemeColors activeTheme(bool systemIsDark) {
@@ -387,7 +387,7 @@ class AppSettings {
           json['resultDisplayFormat'], ResultDisplayFormat.commaDot),
       dateFormat: json['dateFormat'] as String? ?? 'yyyy/MM/dd',
       resultAlignment: enumVal(ResultAlignment.values,
-          json['resultAlignment'], ResultAlignment.left),
+          json['resultAlignment'], ResultAlignment.right),
       fixDecimalPlaces: json['fixDecimalPlaces'] as bool? ?? false,
       lineRefSymbol: json['lineRefSymbol'] as String? ?? '\$',
       subtotalKeyword: json['subtotalKeyword'] as String? ?? 'Subtotal',
@@ -414,7 +414,7 @@ class AppSettings {
       buttonTextSize: enumVal(KeypadButtonSize.values, json['buttonTextSize'],
           KeypadButtonSize.medium),
       vibrateOnTouch: json['vibrateOnTouch'] as bool? ?? true,
-      playSoundOnTouch: json['playSoundOnTouch'] as bool? ?? false,
+      playSoundOnTouch: json['playSoundOnTouch'] as bool? ?? true,
       subButtonCaption: enumVal(SubButtonCaption.values,
           json['subButtonCaption'], SubButtonCaption.ellipsis),
       subButtonInputMethod: enumVal(SubButtonInputMethod.values,
@@ -439,12 +439,12 @@ class AppSettings {
       lightTheme: json['lightTheme'] is Map<String, dynamic>
           ? CalcThemeColors.fromJson(
               json['lightTheme'] as Map<String, dynamic>,
-              fallback: CalcThemePresets.smartIndigo)
-          : CalcThemePresets.smartIndigo,
+              fallback: CalcThemePresets.iosTitanium)
+          : CalcThemePresets.iosTitanium,
       darkTheme: json['darkTheme'] is Map<String, dynamic>
           ? CalcThemeColors.fromJson(json['darkTheme'] as Map<String, dynamic>,
-              fallback: CalcThemePresets.smartMidnight)
-          : CalcThemePresets.smartMidnight,
+              fallback: CalcThemePresets.iosObsidian)
+          : CalcThemePresets.iosObsidian,
     );
   }
 }

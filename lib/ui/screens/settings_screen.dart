@@ -44,9 +44,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       child: Text(
         title,
         style: const TextStyle(
-          color: Color(0xFF5C6BC0),
+          color: Color(0xFFFF9500),
           fontSize: 13.5,
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w700,
         ),
       ),
     );
@@ -1403,7 +1403,7 @@ Future<T?> _pickOption<T>(
                           ? Icons.radio_button_checked
                           : Icons.radio_button_unchecked,
                       color: o.value == current
-                          ? const Color(0xFF3949AB)
+                          ? const Color(0xFFFF9500)
                           : Colors.grey,
                     ),
                     title: Text(o.label),

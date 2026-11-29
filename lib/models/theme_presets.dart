@@ -127,7 +127,7 @@ class CalcThemeColors {
 
   factory CalcThemeColors.fromJson(Map<String, dynamic> json,
       {CalcThemeColors? fallback}) {
-    final base = fallback ?? CalcThemePresets.smartIndigo;
+    final base = fallback ?? CalcThemePresets.iosTitanium;
     return CalcThemeColors(
       presetName: json['presetName'] as String? ?? base.presetName,
       actionBarBg: json['actionBarBg'] as int? ?? base.actionBarBg,
@@ -163,8 +163,33 @@ class CalcThemeColors {
       Brightness.dark;
 }
 
-/// Smart Calc signature themes + built-in light and dark presets.
+/// Smart Calc iPhone-inspired Titanium & Obsidian themes + customizable presets.
 class CalcThemePresets {
+  static const CalcThemeColors iosTitanium = CalcThemeColors(
+    presetName: 'iOS Titanium',
+    actionBarBg: 0xFFF2F2F7,
+    actionBarText: 0xFF1C1C1E,
+    sideMenuHeaderBg: 0xFF1C1C1E,
+    sideMenuHeaderText: 0xFFFFFFFF,
+    sideMenuBg: 0xFFF9F9FB,
+    sideMenuText: 0xFF1C1C1E,
+    editorBg: 0xFFFFFFFF,
+    editorText: 0xFF1C1C1E,
+    editorWordText: 0xFF248A3D,
+    editorNegativeText: 0xFFFF3B30,
+    lineNoBg: 0xFFF9F9FB,
+    lineNoText: 0xFF8E8E93,
+    ruledLineColor: 0xFFECECF0,
+    caretRowBg: 0xFFFFF6EB,
+    frameColor: 0xFFF2F2F7,
+    keypadMenuColor: 0xFFFF9500,
+    buttonBg: 0xFFFFFFFF,
+    secondaryButtonBg: 0xFFD8D8DF,
+    buttonBorder: 0xFFE2E2EA,
+    buttonText: 0xFF1C1C1E,
+    swipeEffectColor: 0xFFFF9F0A,
+  );
+
   static const CalcThemeColors smartIndigo = CalcThemeColors(
     presetName: 'Smart Indigo',
     actionBarBg: 0xFF283593,
@@ -215,7 +240,7 @@ class CalcThemePresets {
     swipeEffectColor: 0xFF29B6F6,
   );
 
-  static const CalcThemeColors defaultBlue = smartIndigo;
+  static const CalcThemeColors defaultBlue = iosTitanium;
 
   static const CalcThemeColors pink = CalcThemeColors(
     presetName: 'Pink',
@@ -442,6 +467,32 @@ class CalcThemePresets {
     swipeEffectColor: 0xFFA1887F,
   );
 
+  /// Premium iPhone Obsidian Dark theme (Black/Charcoal + Vivid Orange).
+  static const CalcThemeColors iosObsidian = CalcThemeColors(
+    presetName: 'iOS Obsidian',
+    actionBarBg: 0xFF0E0E12,
+    actionBarText: 0xFFFFFFFF,
+    sideMenuHeaderBg: 0xFF1C1C1E,
+    sideMenuHeaderText: 0xFFFFFFFF,
+    sideMenuBg: 0xFF141418,
+    sideMenuText: 0xFFF5F5F7,
+    editorBg: 0xFF1C1C1E,
+    editorText: 0xFFFFFFFF,
+    editorWordText: 0xFF30D158,
+    editorNegativeText: 0xFFFF453A,
+    lineNoBg: 0xFF18181B,
+    lineNoText: 0xFF8E8E93,
+    ruledLineColor: 0xFF2C2C2E,
+    caretRowBg: 0xFF2B231A,
+    frameColor: 0xFF000000,
+    keypadMenuColor: 0xFFFF9F0A,
+    buttonBg: 0xFF333336,
+    secondaryButtonBg: 0xFF636366,
+    buttonBorder: 0xFF2C2C2E,
+    buttonText: 0xFFFFFFFF,
+    swipeEffectColor: 0xFFFF9F0A,
+  );
+
   /// Smart Calc default Midnight Dark theme.
   static const CalcThemeColors smartMidnight = CalcThemeColors(
     presetName: 'Smart Midnight',
@@ -495,6 +546,7 @@ class CalcThemePresets {
   );
 
   static const List<CalcThemeColors> allLightPresets = [
+    iosTitanium,
     smartIndigo,
     classicSky,
     pink,
@@ -509,6 +561,8 @@ class CalcThemePresets {
   ];
 
   static const List<CalcThemeColors> allPresets = [
+    iosTitanium,
+    iosObsidian,
     smartIndigo,
     classicSky,
     pink,

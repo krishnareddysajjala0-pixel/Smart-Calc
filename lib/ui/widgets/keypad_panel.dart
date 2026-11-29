@@ -297,11 +297,13 @@ class _KeypadPanelState extends State<KeypadPanel> {
                       isDense: true,
                       enabledBorder: UnderlineInputBorder(
                         borderSide: BorderSide(
-                            color: Color(widget.theme.actionBarBg), width: 1.5),
+                            color: Color(widget.theme.keypadMenuColor),
+                            width: 1.5),
                       ),
                       focusedBorder: UnderlineInputBorder(
                         borderSide: BorderSide(
-                            color: Color(widget.theme.actionBarBg), width: 2),
+                            color: Color(widget.theme.keypadMenuColor),
+                            width: 2),
                       ),
                     ),
                     onChanged: (_) => setDlgState(() {}),
@@ -336,7 +338,7 @@ class _KeypadPanelState extends State<KeypadPanel> {
                   padBtn('.', () => appendChar('.')),
                   padBtn('OK', () {
                     Navigator.of(ctx).pop('$fnName(${argCtrl.text})');
-                  }, textColor: Color(widget.theme.actionBarBg)),
+                  }, textColor: Color(widget.theme.keypadMenuColor)),
                 ]),
               ],
             ),
@@ -374,108 +376,176 @@ class _KeypadPanelState extends State<KeypadPanel> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Mode / Summary Strip (123 | ABC | Keypad Switch | Total)
+        // Premium iOS Segmented Mode Strip (123 | ABC | Hide | Total Capsule)
         Container(
-          height: 40,
+          height: 46,
           color: Color(theme.frameColor),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
           child: Row(
             children: [
-              InkWell(
-                onTap: widget.onSwitchTo123,
-                borderRadius: BorderRadius.circular(6),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                  decoration: !widget.isTextKeyboardMode
-                      ? BoxDecoration(
-                          color: Color(theme.keypadMenuColor).withAlpha(28),
-                          borderRadius: BorderRadius.circular(6),
-                        )
-                      : null,
-                  child: Text(
-                    '123',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: !widget.isTextKeyboardMode
-                          ? FontWeight.bold
-                          : FontWeight.w500,
-                      color: Color(theme.keypadMenuColor),
+              Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: theme.isDark
+                      ? const Color(0xFF1C1C1E)
+                      : const Color(0xFFE3E3EA),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    GestureDetector(
+                      onTap: widget.onSwitchTo123,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 4),
+                        decoration: !widget.isTextKeyboardMode
+                            ? BoxDecoration(
+                                color: theme.isDark
+                                    ? const Color(0xFF3A3A3E)
+                                    : Colors.white,
+                                borderRadius: BorderRadius.circular(9),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withAlpha(22),
+                                    blurRadius: 4,
+                                    offset: const Offset(0, 1),
+                                  ),
+                                ],
+                              )
+                            : null,
+                        child: Text(
+                          '123',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: !widget.isTextKeyboardMode
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                            color: !widget.isTextKeyboardMode
+                                ? Color(theme.keypadMenuColor)
+                                : Color(theme.buttonText).withAlpha(180),
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
+                    GestureDetector(
+                      onTap: () {
+                        widget.onSwitchToAbc();
+                        if (!systemImeVisible && !_showInAppAbcPad) {
+                          _imeCheckTimer?.cancel();
+                          _imeCheckTimer =
+                              Timer(const Duration(milliseconds: 350), () {
+                            if (!mounted || !widget.isTextKeyboardMode) return;
+                            if (_rawSystemImeBottom(context) < 60) {
+                              setState(() => _showInAppAbcPad = true);
+                            }
+                          });
+                        }
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 4),
+                        decoration: widget.isTextKeyboardMode
+                            ? BoxDecoration(
+                                color: theme.isDark
+                                    ? const Color(0xFF3A3A3E)
+                                    : Colors.white,
+                                borderRadius: BorderRadius.circular(9),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withAlpha(22),
+                                    blurRadius: 4,
+                                    offset: const Offset(0, 1),
+                                  ),
+                                ],
+                              )
+                            : null,
+                        child: Text(
+                          'ABC',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: widget.isTextKeyboardMode
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                            color: widget.isTextKeyboardMode
+                                ? Color(theme.keypadMenuColor)
+                                : Color(theme.buttonText).withAlpha(180),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: 4),
-              InkWell(
-                onTap: () {
-                  widget.onSwitchToAbc();
-                  if (!systemImeVisible && !_showInAppAbcPad) {
-                    _imeCheckTimer?.cancel();
-                    _imeCheckTimer =
-                        Timer(const Duration(milliseconds: 350), () {
-                      if (!mounted || !widget.isTextKeyboardMode) return;
-                      if (_rawSystemImeBottom(context) < 60) {
-                        setState(() => _showInAppAbcPad = true);
-                      }
-                    });
-                  }
-                },
-                borderRadius: BorderRadius.circular(6),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                  decoration: widget.isTextKeyboardMode
-                      ? BoxDecoration(
-                          color: Color(theme.keypadMenuColor).withAlpha(28),
-                          borderRadius: BorderRadius.circular(6),
-                        )
-                      : null,
-                  child: Text(
-                    'ABC',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: widget.isTextKeyboardMode
-                          ? FontWeight.bold
-                          : FontWeight.w500,
-                      color: Color(theme.keypadMenuColor),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
+              const SizedBox(width: 6),
               InkWell(
                 onTap: widget.isTextKeyboardMode
                     ? () => setState(() => _showInAppAbcPad = !_showInAppAbcPad)
                     : widget.onToggleHideKeypad,
                 onLongPress: () => _showQuickPageJumpMenu(pages),
-                borderRadius: BorderRadius.circular(4),
-                child: Padding(
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: theme.isDark
+                        ? const Color(0xFF1C1C1E)
+                        : const Color(0xFFE3E3EA),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                   child: Icon(
                     (widget.isTextKeyboardMode
                             ? (showAbcFallback || systemImeVisible)
                             : widget.showKeypad)
                         ? Icons.keyboard_hide
                         : Icons.keyboard_alt_outlined,
-                    size: _menuIconSize,
+                    size: _menuIconSize - 2,
                     color: Color(theme.keypadMenuColor),
                   ),
                 ),
               ),
-              const Spacer(),
-              InkWell(
-                onTap: widget.onTapTotal,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-                  child: Text(
-                    'Total: $totalStr',
-                    style: TextStyle(
-                      fontSize: settings.totalTextSize,
-                      fontWeight: FontWeight.w500,
-                      color: totalNeg
-                          ? Color(theme.editorNegativeText)
-                          : Color(theme.editorText),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: InkWell(
+                      onTap: widget.onTapTotal,
+                      borderRadius: BorderRadius.circular(14),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: (totalNeg
+                                  ? Color(theme.editorNegativeText)
+                                  : Color(theme.keypadMenuColor))
+                              .withAlpha(theme.isDark ? 36 : 24),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: (totalNeg
+                                    ? Color(theme.editorNegativeText)
+                                    : Color(theme.keypadMenuColor))
+                                .withAlpha(90),
+                            width: 0.8,
+                          ),
+                        ),
+                        child: Text(
+                          'Total: $totalStr',
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: settings.totalTextSize - 0.5,
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                            color: totalNeg
+                                ? Color(theme.editorNegativeText)
+                                : (theme.isDark
+                                    ? Color(theme.keypadMenuColor)
+                                    : Color(theme.editorText)),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -549,13 +619,13 @@ class _KeypadPanelState extends State<KeypadPanel> {
       return Expanded(
         flex: flex,
         child: Padding(
-          padding: const EdgeInsets.all(2.5),
+          padding: const EdgeInsets.all(2.8),
           child: Material(
             color: Color(theme.buttonBg),
-            borderRadius: BorderRadius.circular(6),
-            elevation: 0.5,
+            borderRadius: BorderRadius.circular(10),
+            elevation: theme.isDark ? 0 : 1,
             child: InkWell(
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(10),
               onTap: () {
                 SoundHapticService.triggerKeyFeedback(
                     widget.controller.settings);
@@ -567,9 +637,10 @@ class _KeypadPanelState extends State<KeypadPanel> {
               child: Container(
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(10),
                   border: Border.all(
-                      color: Color(theme.buttonBorder), width: 0.6),
+                      color: Color(theme.buttonBorder).withAlpha(150),
+                      width: 0.6),
                 ),
                 child: Text(
                   ch,
@@ -592,17 +663,18 @@ class _KeypadPanelState extends State<KeypadPanel> {
       int flex = 14,
       bool active = false,
     }) {
+      final activeBg = theme.presetName.startsWith('iOS')
+          ? const Color(0xFFFF9F0A)
+          : Color(theme.keypadMenuColor);
       return Expanded(
         flex: flex,
         child: Padding(
-          padding: const EdgeInsets.all(2.5),
+          padding: const EdgeInsets.all(2.8),
           child: Material(
-            color: active
-                ? Color(theme.actionBarBg)
-                : Color(theme.secondaryButtonBg),
-            borderRadius: BorderRadius.circular(6),
+            color: active ? activeBg : Color(theme.secondaryButtonBg),
+            borderRadius: BorderRadius.circular(10),
             child: InkWell(
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(10),
               onTap: () {
                 SoundHapticService.triggerKeyFeedback(
                     widget.controller.settings);
@@ -611,9 +683,12 @@ class _KeypadPanelState extends State<KeypadPanel> {
               child: Container(
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(
-                      color: Color(theme.buttonBorder), width: 0.6),
+                  borderRadius: BorderRadius.circular(10),
+                  border: active
+                      ? null
+                      : Border.all(
+                          color: Color(theme.buttonBorder).withAlpha(140),
+                          width: 0.6),
                 ),
                 child: child,
               ),
@@ -667,7 +742,7 @@ class _KeypadPanelState extends State<KeypadPanel> {
                       Icons.arrow_upward,
                       size: 19,
                       color: _abcShift
-                          ? Color(theme.actionBarText)
+                          ? Colors.white
                           : Color(theme.buttonText),
                     ),
                   )
@@ -710,7 +785,7 @@ class _KeypadPanelState extends State<KeypadPanel> {
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
                       color: _abcSymbols
-                          ? Color(theme.actionBarText)
+                          ? Colors.white
                           : Color(theme.buttonText),
                     ),
                   ),
@@ -734,10 +809,10 @@ class _KeypadPanelState extends State<KeypadPanel> {
                   flex: 16,
                   active: true,
                   onTap: () => _handleAction(KeypadActionCatalog.aEnter),
-                  child: Icon(
+                  child: const Icon(
                     Icons.keyboard_return,
                     size: 19,
-                    color: Color(theme.actionBarText),
+                    color: Colors.white,
                   ),
                 ),
               ],
@@ -966,28 +1041,38 @@ class _KeypadPanelState extends State<KeypadPanel> {
     required CalcThemeColors theme,
   }) {
     final rows = (cells.length / cols).ceil();
-    return Column(
-      children: List.generate(rows, (r) {
-        return Expanded(
-          child: Row(
-            children: List.generate(cols, (c) {
-              final idx = r * cols + c;
-              final cell = idx < cells.length ? cells[idx] : const KeypadCell();
-              final isPrimary = c < primaryCols;
-              return Expanded(
-                child: _KeypadCellButton(
-                  cell: cell,
-                  isPrimary: isPrimary,
-                  settings: settings,
-                  theme: theme,
-                  fontSize: _btnFontSize,
-                  onTrigger: _handleAction,
-                ),
-              );
-            }),
-          ),
-        );
-      }),
+    final pillRadius = cols > 5 ? 14.0 : 22.0;
+    final cellPad = cols > 5 ? 2.5 : 4.0;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
+      child: Column(
+        children: List.generate(rows, (r) {
+          return Expanded(
+            child: Row(
+              children: List.generate(cols, (c) {
+                final idx = r * cols + c;
+                final cell =
+                    idx < cells.length ? cells[idx] : const KeypadCell();
+                final isPrimary = c < primaryCols;
+                return Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.all(cellPad),
+                    child: _KeypadCellButton(
+                      cell: cell,
+                      isPrimary: isPrimary,
+                      borderRadius: pillRadius,
+                      settings: settings,
+                      theme: theme,
+                      fontSize: _btnFontSize,
+                      onTrigger: _handleAction,
+                    ),
+                  ),
+                );
+              }),
+            ),
+          );
+        }),
+      ),
     );
   }
 
@@ -1001,8 +1086,8 @@ class _KeypadPanelState extends State<KeypadPanel> {
 
     final inputVal = double.tryParse(_unitInputCtrl.text.trim()) ?? 0.0;
     final isDark = theme.isDark;
-    final cardBg = isDark ? const Color(0xFF272822) : Colors.white;
-    final textColor = isDark ? Colors.white : Colors.black87;
+    final cardBg = Color(theme.editorBg);
+    final textColor = Color(theme.editorText);
 
     IconData categoryIcon(UnitCategory c) => switch (c) {
           UnitCategory.length => Icons.straighten,
@@ -1032,6 +1117,8 @@ class _KeypadPanelState extends State<KeypadPanel> {
                 final selected = cat == _unitCategory;
                 return InkWell(
                   onTap: () {
+                    SoundHapticService.triggerKeyFeedback(
+                        widget.controller.settings);
                     setState(() {
                       _unitCategory = cat;
                       _selectedFromUnit =
@@ -1044,7 +1131,7 @@ class _KeypadPanelState extends State<KeypadPanel> {
                       border: Border(
                         bottom: BorderSide(
                           color: selected
-                              ? Color(theme.actionBarBg)
+                              ? Color(theme.keypadMenuColor)
                               : Colors.transparent,
                           width: 2.5,
                         ),
@@ -1056,7 +1143,7 @@ class _KeypadPanelState extends State<KeypadPanel> {
                         Icon(categoryIcon(cat),
                             size: 18,
                             color: selected
-                                ? Color(theme.actionBarBg)
+                                ? Color(theme.keypadMenuColor)
                                 : textColor),
                         const SizedBox(height: 2),
                         Text(
@@ -1064,7 +1151,7 @@ class _KeypadPanelState extends State<KeypadPanel> {
                           style: TextStyle(
                             fontSize: 10.5,
                             color: selected
-                                ? Color(theme.actionBarBg)
+                                ? Color(theme.keypadMenuColor)
                                 : textColor,
                             fontWeight: selected
                                 ? FontWeight.w600
@@ -1160,6 +1247,8 @@ class _KeypadPanelState extends State<KeypadPanel> {
                               size: 19, color: textColor),
                           tooltip: 'Paste converted value',
                           onPressed: () {
+                            SoundHapticService.triggerKeyFeedback(
+                                widget.controller.settings);
                             widget.onInsertRaw(
                                 formatted.replaceAll(',', '').replaceAll('\u2009', ''));
                           },
@@ -1168,6 +1257,8 @@ class _KeypadPanelState extends State<KeypadPanel> {
                           icon: Icon(Icons.functions, size: 19, color: textColor),
                           tooltip: 'Insert conversion expression',
                           onPressed: () {
+                            SoundHapticService.triggerKeyFeedback(
+                                widget.controller.settings);
                             widget.onInsertRaw(
                                 '${_unitInputCtrl.text.trim()} ${fromUnit.fnName} to ${target.fnName}');
                           },
@@ -1192,9 +1283,8 @@ class _KeypadPanelState extends State<KeypadPanel> {
       orElse: () => allCurrencies.first,
     );
     final inputVal = double.tryParse(_currInputCtrl.text.trim()) ?? 0.0;
-    final isDark = theme.isDark;
-    final cardBg = isDark ? const Color(0xFF272822) : Colors.white;
-    final textColor = isDark ? Colors.white : Colors.black87;
+    final cardBg = Color(theme.editorBg);
+    final textColor = Color(theme.editorText);
 
     final updatedText = currEngine.lastUpdated != null
         ? DateFormat('MMM d, yyyy h:mm a').format(currEngine.lastUpdated!)
@@ -1295,6 +1385,8 @@ class _KeypadPanelState extends State<KeypadPanel> {
                               size: 19, color: textColor),
                           tooltip: 'Paste converted value',
                           onPressed: () {
+                            SoundHapticService.triggerKeyFeedback(
+                                widget.controller.settings);
                             widget.onInsertRaw(
                                 formatted.replaceAll(',', '').replaceAll('\u2009', ''));
                           },
@@ -1303,6 +1395,8 @@ class _KeypadPanelState extends State<KeypadPanel> {
                           icon: Icon(Icons.functions, size: 19, color: textColor),
                           tooltip: 'Insert currency conversion',
                           onPressed: () {
+                            SoundHapticService.triggerKeyFeedback(
+                                widget.controller.settings);
                             widget.onInsertRaw(
                                 '${_currInputCtrl.text.trim()} ${fromInfo.code} to ${target.code}');
                           },
@@ -1316,16 +1410,17 @@ class _KeypadPanelState extends State<KeypadPanel> {
           ),
           Container(
             height: 24,
-            color: Color(theme.actionBarBg),
+            color: Color(theme.keypadMenuColor),
             padding: const EdgeInsets.symmetric(horizontal: 10),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Text(
                   updatedText,
-                  style: TextStyle(
+                  style: const TextStyle(
                     fontSize: 11,
-                    color: Color(theme.actionBarText),
+                    color: Colors.white,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -1333,6 +1428,8 @@ class _KeypadPanelState extends State<KeypadPanel> {
                   onTap: _refreshingRates
                       ? null
                       : () async {
+                          SoundHapticService.triggerKeyFeedback(
+                              widget.controller.settings);
                           setState(() => _refreshingRates = true);
                           await widget.controller.refreshCurrencyRates();
                           if (mounted) {
@@ -1346,8 +1443,7 @@ class _KeypadPanelState extends State<KeypadPanel> {
                           child: CircularProgressIndicator(
                               strokeWidth: 1.5, color: Colors.white),
                         )
-                      : Icon(Icons.refresh,
-                          size: 14, color: Color(theme.actionBarText)),
+                      : const Icon(Icons.refresh, size: 14, color: Colors.white),
                 ),
               ],
             ),
@@ -1413,9 +1509,8 @@ class _KeypadPanelState extends State<KeypadPanel> {
 
   Widget _buildUserListsPad(CalcThemeColors theme) {
     final lists = widget.controller.userLists;
-    final isDark = theme.isDark;
-    final cardBg = isDark ? const Color(0xFF272822) : Colors.white;
-    final textColor = isDark ? Colors.white : Colors.black87;
+    final cardBg = Color(theme.editorBg);
+    final textColor = Color(theme.editorText);
 
     if (lists.isEmpty) {
       return Container(
@@ -1521,6 +1616,7 @@ class _KeypadPanelState extends State<KeypadPanel> {
 class _KeypadCellButton extends StatefulWidget {
   final KeypadCell cell;
   final bool isPrimary;
+  final double borderRadius;
   final AppSettings settings;
   final CalcThemeColors theme;
   final double fontSize;
@@ -1529,6 +1625,7 @@ class _KeypadCellButton extends StatefulWidget {
   const _KeypadCellButton({
     required this.cell,
     required this.isPrimary,
+    required this.borderRadius,
     required this.settings,
     required this.theme,
     required this.fontSize,
@@ -1542,8 +1639,37 @@ class _KeypadCellButton extends StatefulWidget {
 class _KeypadCellButtonState extends State<_KeypadCellButton> {
   int _swipeDir = 0; // -1 up (sub1), 1 down (sub2)
   double _dragAccum = 0;
+  bool _isPressed = false;
 
   bool get hasSubs => widget.cell.sub1 != null || widget.cell.sub2 != null;
+
+  bool _isOperatorRole(KeypadAction action) {
+    if (action.type == KeypadActionType.enter ||
+        action.type == KeypadActionType.insertSubtotal) {
+      return true;
+    }
+    const opLabels = {'+', '-', '×', '÷', '*', '/', '=', '%', '^', 'mod'};
+    return action.category == 'Operator' || opLabels.contains(action.label);
+  }
+
+  bool _isUtilityRole(KeypadAction action) {
+    if (action.type == KeypadActionType.backspace ||
+        action.type == KeypadActionType.clearAll ||
+        action.type == KeypadActionType.clearLine ||
+        action.type == KeypadActionType.moveLeft ||
+        action.type == KeypadActionType.moveRight ||
+        action.type == KeypadActionType.moveLineStart ||
+        action.type == KeypadActionType.moveLineEnd ||
+        action.type == KeypadActionType.selectLineStart ||
+        action.type == KeypadActionType.selectLineEnd ||
+        action.type == KeypadActionType.insertLineRef ||
+        action.type == KeypadActionType.insertFunction ||
+        action.category == 'Command' ||
+        action.category == 'Bitwise Operation') {
+      return true;
+    }
+    return !widget.isPrimary && action.category != 'Number';
+  }
 
   void _showSubPopup(BuildContext context) {
     if (!hasSubs) return;
@@ -1636,30 +1762,64 @@ class _KeypadCellButtonState extends State<_KeypadCellButton> {
     final main = widget.cell.main;
     final sub1 = widget.cell.sub1;
     final sub2 = widget.cell.sub2;
-    final baseBg = widget.isPrimary
-        ? Color(widget.theme.buttonBg)
-        : Color(widget.theme.secondaryButtonBg);
+    final isIosTheme = widget.theme.presetName.startsWith('iOS');
+
+    final isOperator = main != null && _isOperatorRole(main);
+    final isUtility = main != null && !isOperator && _isUtilityRole(main);
+
+    late final Color baseBg;
+    late final Color txtColor;
+
+    if (main == null) {
+      baseBg = Colors.transparent;
+      txtColor = Color(widget.theme.buttonText);
+    } else if (isOperator) {
+      baseBg = isIosTheme
+          ? const Color(0xFFFF9F0A)
+          : Color(widget.theme.keypadMenuColor);
+      txtColor = isIosTheme ||
+              ThemeData.estimateBrightnessForColor(baseBg) == Brightness.dark
+          ? Colors.white
+          : const Color(0xFF1C1C1E);
+    } else if (isUtility) {
+      baseBg = Color(widget.theme.secondaryButtonBg);
+      txtColor = Color(widget.theme.buttonText);
+    } else {
+      baseBg = Color(widget.theme.buttonBg);
+      txtColor = Color(widget.theme.buttonText);
+    }
 
     final bg = _swipeDir != 0
         ? Color.lerp(baseBg, Color(widget.theme.swipeEffectColor), 0.45)!
-        : baseBg;
+        : (_isPressed
+            ? Color.lerp(baseBg, Colors.white, widget.theme.isDark ? 0.18 : 0.35)!
+            : baseBg);
 
-    final txtColor = Color(widget.theme.buttonText);
     final showOps =
         widget.settings.subButtonCaption == SubButtonCaption.operations;
 
     return GestureDetector(
+      onTapDown: main == null ? null : (_) => setState(() => _isPressed = true),
+      onTapUp: main == null ? null : (_) => setState(() => _isPressed = false),
+      onTapCancel:
+          main == null ? null : () => setState(() => _isPressed = false),
       onTap: main == null ? null : () => widget.onTrigger(main),
       onLongPress: (hasSubs &&
               widget.settings.subButtonInputMethod ==
                   SubButtonInputMethod.longTap)
-          ? () => _showSubPopup(context)
+          ? () {
+              setState(() => _isPressed = false);
+              _showSubPopup(context);
+            }
           : null,
       onVerticalDragStart: widget.settings.subButtonInputMethod ==
               SubButtonInputMethod.swipe
           ? (_) {
               _dragAccum = 0;
-              setState(() => _swipeDir = 0);
+              setState(() {
+                _isPressed = false;
+                _swipeDir = 0;
+              });
             }
           : null,
       onVerticalDragUpdate: widget.settings.subButtonInputMethod ==
@@ -1683,69 +1843,75 @@ class _KeypadCellButtonState extends State<_KeypadCellButton> {
               setState(() => _swipeDir = 0);
             }
           : null,
-      child: Container(
-        decoration: BoxDecoration(
-          color: bg,
-          border: Border.all(
-            color: Color(widget.theme.buttonBorder),
-            width: 0.45,
-          ),
-        ),
+      child: AnimatedScale(
+        scale: _isPressed ? 0.94 : 1.0,
+        duration: const Duration(milliseconds: 80),
         child: main == null
             ? const SizedBox.shrink()
-            : Stack(
-                children: [
-                  Center(
-                    child: _buildMainLabel(main, txtColor),
-                  ),
-                  if (hasSubs && showOps) ...[
-                    if (sub1 != null)
-                      Positioned(
-                        top: 2,
-                        left: 2,
-                        right: 2,
-                        child: Text(
-                          sub1.label,
-                          textAlign: TextAlign.center,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 9.5,
-                            color: txtColor.withAlpha(185),
-                          ),
+            : Container(
+                decoration: BoxDecoration(
+                  color: bg,
+                  borderRadius: BorderRadius.circular(widget.borderRadius),
+                  border: (widget.theme.isDark || isOperator)
+                      ? null
+                      : Border.all(
+                          color: Color(widget.theme.buttonBorder).withAlpha(180),
+                          width: 0.6,
                         ),
-                      ),
-                    if (sub2 != null)
-                      Positioned(
-                        bottom: 2,
-                        left: 2,
-                        right: 2,
-                        child: Text(
-                          sub2.label,
-                          textAlign: TextAlign.center,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 9.5,
-                            color: txtColor.withAlpha(185),
-                          ),
-                        ),
-                      ),
-                  ],
-                  if (hasSubs && !showOps)
-                    Positioned(
-                      right: 5,
-                      bottom: 2,
-                      child: Text(
-                        '...',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: txtColor.withAlpha(190),
-                        ),
-                      ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: (isOperator
+                              ? baseBg
+                              : Colors.black)
+                          .withAlpha(isOperator
+                              ? 75
+                              : (widget.theme.isDark ? 60 : 18)),
+                      blurRadius: isOperator ? 8 : 5,
+                      offset: const Offset(0, 2),
                     ),
-                ],
+                  ],
+                ),
+                child: Stack(
+                  children: [
+                    Center(
+                      child: _buildMainLabel(main, txtColor),
+                    ),
+                    if (hasSubs && showOps) ...[
+                      if (sub1 != null)
+                        Positioned(
+                          top: 3,
+                          left: 4,
+                          right: 4,
+                          child: Text(
+                            sub1.label,
+                            textAlign: TextAlign.center,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              color: txtColor.withAlpha(200),
+                            ),
+                          ),
+                        ),
+                      if (sub2 != null)
+                        Positioned(
+                          bottom: 3,
+                          left: 4,
+                          right: 4,
+                          child: Text(
+                            sub2.label,
+                            textAlign: TextAlign.center,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              color: txtColor.withAlpha(200),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ],
+                ),
               ),
       ),
     );

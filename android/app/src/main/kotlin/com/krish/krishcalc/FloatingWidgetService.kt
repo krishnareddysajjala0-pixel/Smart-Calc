@@ -118,7 +118,7 @@ class FloatingWidgetService : Service() {
         // Top drag header
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(Color.parseColor("#283593"))
+            setBackgroundColor(Color.parseColor("#1C1C1E"))
             setPadding((6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
             gravity = Gravity.CENTER_VERTICAL
         }
@@ -170,7 +170,7 @@ class FloatingWidgetService : Service() {
         }
         val launchBtn = TextView(this).apply {
             text = "OPEN APP"
-            setTextColor(Color.parseColor("#283593"))
+            setTextColor(Color.parseColor("#FF9500"))
             textSize = 12f
             setPadding((8 * density).toInt(), (6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
             setOnClickListener {

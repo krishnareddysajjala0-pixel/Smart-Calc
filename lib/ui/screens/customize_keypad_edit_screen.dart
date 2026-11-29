@@ -212,7 +212,7 @@ class _CustomizeKeypadEditScreenState extends State<CustomizeKeypadEditScreen> {
               decoration: const InputDecoration(
                 labelText: 'Keypad Name',
                 focusedBorder: UnderlineInputBorder(
-                  borderSide: BorderSide(color: Color(0xFF283593), width: 2),
+                  borderSide: BorderSide(color: Color(0xFFFF9500), width: 2),
                 ),
               ),
             ),

@@ -54,9 +54,11 @@ class SyntaxTextController extends TextEditingController {
 
     final wordColor = Color(themeColors.editorWordText);
     final opColor = Color.lerp(
-        Color(themeColors.editorText), Color(themeColors.editorBg), 0.25)!;
-    final varColor = Color(themeColors.keypadMenuColor);
-    final kwColor = Color(themeColors.actionBarBg);
+        Color(themeColors.editorText), Color(themeColors.editorBg), 0.22)!;
+    final varColor = themeColors.isDark
+        ? const Color(0xFF64D2FF)
+        : const Color(0xFF007AFF);
+    final kwColor = Color(themeColors.keypadMenuColor);
 
     for (int i = 0; i < lines.length; i++) {
       final line = lines[i];
