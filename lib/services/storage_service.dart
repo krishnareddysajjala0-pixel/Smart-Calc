@@ -16,6 +16,7 @@ class StorageSnapshot {
   final List<UserDefinedList> userLists;
   final String currentNoteText;
   final String? currentFileId;
+  final List<VoiceMemoAttachment> currentVoiceMemos;
   final Map<String, dynamic>? cachedRates;
   final String? ratesUpdatedIso;
 
@@ -31,6 +32,7 @@ class StorageSnapshot {
     required this.userLists,
     required this.currentNoteText,
     this.currentFileId,
+    this.currentVoiceMemos = const [],
     this.cachedRates,
     this.ratesUpdatedIso,
   });
@@ -48,6 +50,7 @@ class StorageService {
   static const _kUserLists = 'krishcalc_user_lists_v1';
   static const _kCurrentNote = 'krishcalc_current_note_v1';
   static const _kCurrentFileId = 'krishcalc_current_file_id_v1';
+  static const _kCurrentVoiceMemos = 'krishcalc_current_voice_memos_v1';
   static const _kRates = 'krishcalc_currency_rates_v1';
   static const _kRatesDate = 'krishcalc_currency_updated_v1';
 
@@ -149,6 +152,16 @@ class StorageService {
     final currentNote = prefs.getString(_kCurrentNote) ?? '';
     final currentFileId = prefs.getString(_kCurrentFileId);
 
+    List<VoiceMemoAttachment> currentVoiceMemos = [];
+    final currentMemosRaw = prefs.getString(_kCurrentVoiceMemos);
+    if (currentMemosRaw != null) {
+      try {
+        currentVoiceMemos = (json.decode(currentMemosRaw) as List<dynamic>)
+            .map((e) => VoiceMemoAttachment.fromJson(e as Map<String, dynamic>))
+            .toList();
+      } catch (_) {}
+    }
+
     Map<String, dynamic>? cachedRates;
     final ratesRaw = prefs.getString(_kRates);
     if (ratesRaw != null) {
@@ -170,6 +183,7 @@ class StorageService {
       userLists: userLists,
       currentNoteText: currentNote,
       currentFileId: currentFileId,
+      currentVoiceMemos: currentVoiceMemos,
       cachedRates: cachedRates,
       ratesUpdatedIso: ratesDate,
     );
@@ -250,6 +264,12 @@ class StorageService {
     } else {
       await prefs.setString(_kCurrentFileId, fileId);
     }
+  }
+
+  Future<void> saveCurrentVoiceMemos(List<VoiceMemoAttachment> memos) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+        _kCurrentVoiceMemos, json.encode(memos.map((e) => e.toJson()).toList()));
   }
 
   Future<void> saveRates(Map<String, double> rates, DateTime updated) async {

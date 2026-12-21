@@ -1620,7 +1620,7 @@ class _PrivacyPolicyPage extends StatelessWidget {
             ),
             section(
               '4. Optional Permissions',
-              'Overlay/Foreground Service permissions (Floating Widget), Vibration, and Wake Lock are used only when you explicitly turn on those features in Settings.',
+              'Microphone access is used only when you tap Voice Typing or Record Voice Note (recorded audio clips are stored locally alongside your notes). Overlay/Foreground Service permissions (Floating Widget), Vibration, and Wake Lock are used only when you explicitly turn on those features in Settings.',
             ),
           ],
         ),

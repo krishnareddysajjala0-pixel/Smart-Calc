@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:krishcalc/main.dart';
 import 'package:krishcalc/models/app_settings.dart';
+import 'package:krishcalc/models/note_models.dart';
 import 'package:krishcalc/models/theme_presets.dart';
+import 'package:krishcalc/services/voice_service.dart';
 import 'package:krishcalc/state/app_controller.dart';
 import 'package:krishcalc/ui/widgets/keypad_panel.dart';
 import 'package:krishcalc/ui/widgets/result_detail_dialog.dart';
@@ -283,5 +286,186 @@ void main() {
     final saved = await controller.saveCurrentAsFile('Valid Note');
     expect(saved.title, 'Valid Note');
     expect(controller.activeFiles.length, 1);
+  });
+
+  test('VoiceMathFormatter converts spoken math phrases while preserving prose',
+      () {
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('200 plus 50'),
+      '200 + 50',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('1000 plus 18 percent'),
+      '1000 + 18%',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText(
+          '50 times 4 divided by 2 minus 10'),
+      '50 * 4 / 2 - 10',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText(
+          'milk 65 new line bread 45 new line tax equals 10'),
+      'milk 65\nbread 45\ntax = 10',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('dinner for friends to share'),
+      'dinner for friends to share',
+    );
+  });
+
+  test('SavedNoteFile & DraftNote persist attached voice memos across save/open',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final controller = AppController();
+    await controller.init();
+
+    final memo = VoiceMemoAttachment(
+      id: 'memo_1',
+      filePath: '/data/user/0/com.krish.calc/files/voice_notes/voice_1.m4a',
+      title: 'Grocery Voice',
+      durationMs: 4200,
+      createdAt: DateTime(2026, 12, 21, 13, 0),
+    );
+
+    controller.updateText('Milk 60 + Eggs 40');
+    await controller.addVoiceMemo(memo);
+    final saved = await controller.saveCurrentAsFile('Market List');
+    expect(saved.voiceMemos.length, 1);
+    expect(saved.voiceMemos.first.title, 'Grocery Voice');
+    expect(saved.history.first.voiceMemos.length, 1);
+
+    // JSON round-trip and backward compatibility
+    final decoded = SavedNoteFile.fromJson(saved.toJson());
+    expect(decoded.voiceMemos.first.filePath, memo.filePath);
+    expect(decoded.voiceMemos.first.formattedDuration, '0:04');
+    final legacyFile = SavedNoteFile.fromJson({
+      'id': 'legacy',
+      'title': 'Legacy',
+      'content': '1+1',
+      'createdAt': DateTime(2026, 1, 1).toIso8601String(),
+      'updatedAt': DateTime(2026, 1, 1).toIso8601String(),
+    });
+    expect(legacyFile.voiceMemos, isEmpty);
+
+    // Creating a new file clears note & audio; reopening restores both
+    await controller.newFile();
+    expect(controller.currentText, isEmpty);
+    expect(controller.currentVoiceMemos, isEmpty);
+
+    await controller.openFile(saved);
+    expect(controller.currentText, 'Milk 60 + Eggs 40');
+    expect(controller.currentVoiceMemos.length, 1);
+    expect(controller.currentVoiceMemos.first.title, 'Grocery Voice');
+  });
+
+  testWidgets(
+      'Toolbar mic voice typing & record button save audio along with text note',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    const voiceChannel = MethodChannel('com.krish.calc/voice');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final recordedCalls = <String>[];
+
+    messenger.setMockMethodCallHandler(voiceChannel, (MethodCall call) async {
+      recordedCalls.add(call.method);
+      switch (call.method) {
+        case 'startVoiceTyping':
+          return {'started': true, 'mode': 'inline'};
+        case 'stopVoiceTyping':
+          return true;
+        case 'startAudioRecording':
+          return {'started': true, 'filePath': '/tmp/voice_test.m4a'};
+        case 'stopAudioRecording':
+          return {'filePath': '/tmp/voice_test.m4a', 'durationMs': 4100};
+        case 'startAudioPlayback':
+          return {'playing': true, 'durationMs': 4100};
+        case 'stopAudioPlayback':
+          return true;
+        case 'deleteAudioFile':
+          return true;
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(voiceChannel, null));
+
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const KrishCalcApp());
+    await tester.pumpAndSettle();
+
+    // Mic & Record buttons appear cleanly in the toolbar strip
+    final micBtn = find.byKey(const Key('voice_typing_button'));
+    final recBtn = find.byKey(const Key('voice_record_button'));
+    expect(micBtn, findsOneWidget);
+    expect(recBtn, findsOneWidget);
+
+    // Tap Mic -> starts voice typing & shows listening banner
+    await tester.tap(micBtn);
+    await tester.pumpAndSettle();
+    expect(recordedCalls, contains('startVoiceTyping'));
+    expect(find.textContaining('Listening...'), findsOneWidget);
+
+    // Deliver native speech recognition result
+    await messenger.handlePlatformMessage(
+      'com.krish.calc/voice',
+      const StandardMethodCodec().encodeMethodCall(
+        const MethodCall('onVoiceTypingResult', {'text': '200 plus 50'}),
+      ),
+      (_) {},
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Total: 250'), findsOneWidget);
+
+    // Tap Record -> starts audio recording, then tap Save in recording banner
+    await tester.tap(recBtn);
+    await tester.pumpAndSettle();
+    expect(recordedCalls, contains('startAudioRecording'));
+    expect(find.textContaining('Recording voice note'), findsOneWidget);
+
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(recordedCalls, contains('stopAudioRecording'));
+    expect(find.byKey(const Key('voice_memos_strip')), findsOneWidget);
+    expect(find.text('Voice 1 • 0:04'), findsOneWidget);
+
+    // Save note -> indicates voice recording is included, and reopens with both text + audio
+    await tester.tap(find.byTooltip('Save / Files'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Includes 1 attached voice recording(s)'),
+      findsOneWidget,
+    );
+    final fileNameField = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(fileNameField, 'Voice Budget');
+    await tester.tap(find.text('SAVE'));
+    await tester.pumpAndSettle();
+
+    // Clear with New File -> voice memo strip disappears
+    await tester.tap(find.byTooltip('New File'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('voice_memos_strip')), findsNothing);
+    expect(find.text('Total: 0'), findsOneWidget);
+
+    // Open saved file from Files & History -> restores text (250 total) & Voice 1 • 0:04
+    await tester.tap(find.byTooltip('Save / Files'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('BROWSE FILES'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('1 audio'), findsOneWidget);
+    await tester.tap(find.text('Voice Budget'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Total: 250'), findsOneWidget);
+    expect(find.text('Voice 1 • 0:04'), findsOneWidget);
   });
 }

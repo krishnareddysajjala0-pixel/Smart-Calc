@@ -23,6 +23,9 @@ class KeypadPanel extends StatefulWidget {
   final VoidCallback onToggleHideKeypad;
   final VoidCallback onTapTotal;
   final VoidCallback onOpenCustomizeLists;
+  final VoidCallback? onTapVoiceTyping;
+  final VoidCallback? onTapRecordAudio;
+  final VoidCallback? onCancelVoiceAction;
 
   const KeypadPanel({
     super.key,
@@ -37,6 +40,9 @@ class KeypadPanel extends StatefulWidget {
     required this.onToggleHideKeypad,
     required this.onTapTotal,
     required this.onOpenCustomizeLists,
+    this.onTapVoiceTyping,
+    this.onTapRecordAudio,
+    this.onCancelVoiceAction,
   });
 
   @override
@@ -372,11 +378,108 @@ class _KeypadPanelState extends State<KeypadPanel> {
     final systemImeVisible = _rawSystemImeBottom(context) >= 60;
     final showAbcFallback =
         widget.isTextKeyboardMode && _showInAppAbcPad && !systemImeVisible;
+    final voice = widget.controller.voiceService;
+    final isListening = voice.isListening;
+    final isRecording = voice.isRecording;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Premium iOS Segmented Mode Strip (123 | ABC | Hide | Total Capsule)
+        if (isListening || isRecording)
+          Container(
+            width: double.infinity,
+            color: Color(theme.frameColor),
+            padding: const EdgeInsets.fromLTRB(10, 4, 10, 2),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: isRecording
+                    ? const Color(0xFFFF3B30).withAlpha(theme.isDark ? 42 : 24)
+                    : Color(theme.keypadMenuColor)
+                        .withAlpha(theme.isDark ? 40 : 24),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: isRecording
+                      ? const Color(0xFFFF3B30).withAlpha(130)
+                      : Color(theme.keypadMenuColor).withAlpha(120),
+                  width: 0.9,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    isRecording
+                        ? Icons.fiber_manual_record_rounded
+                        : Icons.mic_rounded,
+                    size: 16,
+                    color: isRecording
+                        ? const Color(0xFFFF3B30)
+                        : theme.readableAccent,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      isRecording
+                          ? 'Recording voice note • ${voice.formattedRecordingElapsed}'
+                          : (voice.partialText.isNotEmpty
+                              ? voice.partialText
+                              : 'Listening... speak calculation or note'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: Color(theme.editorText),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  InkWell(
+                    onTap: widget.onCancelVoiceAction,
+                    borderRadius: BorderRadius.circular(8),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      child: Text(
+                        'Cancel',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Color(theme.buttonText).withAlpha(190),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  InkWell(
+                    onTap: isRecording
+                        ? widget.onTapRecordAudio
+                        : widget.onTapVoiceTyping,
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: isRecording
+                            ? const Color(0xFFFF3B30)
+                            : Color(theme.keypadMenuColor),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        isRecording ? 'Save' : 'Done',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        // Premium iOS Segmented Mode Strip (123 | ABC | Hide | Mic | Record | Total Capsule)
         Container(
           height: 46,
           color: Color(theme.frameColor),
@@ -501,6 +604,65 @@ class _KeypadPanelState extends State<KeypadPanel> {
                         : Icons.keyboard_alt_outlined,
                     size: _menuIconSize - 2,
                     color: Color(theme.keypadMenuColor),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Tooltip(
+                message: isListening ? 'Stop voice typing' : 'Voice Typing',
+                child: InkWell(
+                  key: const Key('voice_typing_button'),
+                  onTap: widget.onTapVoiceTyping,
+                  borderRadius: BorderRadius.circular(10),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: isListening
+                          ? Color(theme.keypadMenuColor)
+                          : (theme.isDark
+                              ? const Color(0xFF1C1C1E)
+                              : const Color(0xFFE3E3EA)),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      isListening ? Icons.mic_rounded : Icons.mic_none_rounded,
+                      size: _menuIconSize - 2,
+                      color: isListening ? Colors.white : theme.readableAccent,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Tooltip(
+                message: isRecording
+                    ? 'Stop & save voice recording'
+                    : 'Record voice note',
+                child: InkWell(
+                  key: const Key('voice_record_button'),
+                  onTap: widget.onTapRecordAudio,
+                  borderRadius: BorderRadius.circular(10),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: isRecording
+                          ? const Color(0xFFFF3B30)
+                          : (theme.isDark
+                              ? const Color(0xFF1C1C1E)
+                              : const Color(0xFFE3E3EA)),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      isRecording
+                          ? Icons.stop_rounded
+                          : Icons.fiber_manual_record_rounded,
+                      size: _menuIconSize - 2,
+                      color:
+                          isRecording ? Colors.white : const Color(0xFFFF3B30),
+                    ),
                   ),
                 ),
               ),

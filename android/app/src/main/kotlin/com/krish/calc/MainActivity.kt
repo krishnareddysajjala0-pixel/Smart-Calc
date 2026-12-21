@@ -1,18 +1,32 @@
 package com.krish.calc
 
+import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.media.MediaPlayer
+import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.view.SoundEffectConstants
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
@@ -21,6 +35,45 @@ class MainActivity : FlutterFragmentActivity() {
     companion object {
         const val PREFS_NAME = "krishcalc_floating_prefs"
         const val KEY_NOTE_TEXT = "note_text"
+        private const val REQ_RECORD_AUDIO = 4101
+        private const val REQ_SPEECH_INTENT = 4102
+    }
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var voiceChannel: MethodChannel? = null
+
+    private var pendingPermGranted: (() -> Unit)? = null
+    private var pendingPermDenied: ((Boolean) -> Unit)? = null
+
+    private var speechRecognizer: SpeechRecognizer? = null
+    private var isListeningSpeech = false
+    private var hasSpeechPartialOrFinal = false
+    private var speechDialogFallbackTried = false
+
+    private var mediaRecorder: MediaRecorder? = null
+    private var recordingFile: File? = null
+    private var recordingStartMs: Long = 0L
+
+    private var mediaPlayer: MediaPlayer? = null
+    private var playingFilePath: String? = null
+    private val playbackTicker = object : Runnable {
+        override fun run() {
+            val mp = mediaPlayer ?: return
+            val path = playingFilePath ?: return
+            try {
+                if (mp.isPlaying) {
+                    voiceChannel?.invokeMethod(
+                        "onPlaybackPosition",
+                        mapOf(
+                            "filePath" to path,
+                            "positionMs" to mp.currentPosition,
+                            "durationMs" to mp.duration,
+                        ),
+                    )
+                    mainHandler.postDelayed(this, 150L)
+                }
+            } catch (_: Throwable) {}
+        }
     }
 
     // Short 10ms damped iOS-style tactile click waveform (44.1 kHz, 16-bit mono)
@@ -169,5 +222,484 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        val vChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.krish.calc/voice")
+        voiceChannel = vChannel
+        vChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "isSpeechAvailable" -> {
+                    val available = SpeechRecognizer.isRecognitionAvailable(this) ||
+                        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                            .resolveActivity(packageManager) != null
+                    result.success(available)
+                }
+                "startVoiceTyping" -> handleStartVoiceTyping(call.argument<String>("localeId"), result)
+                "stopVoiceTyping" -> {
+                    try {
+                        speechRecognizer?.stopListening()
+                    } catch (_: Throwable) {}
+                    result.success(true)
+                }
+                "cancelVoiceTyping" -> {
+                    cleanupSpeechRecognizer()
+                    voiceChannel?.invokeMethod("onVoiceTypingState", mapOf("state" to "done"))
+                    result.success(true)
+                }
+                "startAudioRecording" -> handleStartAudioRecording(result)
+                "stopAudioRecording" -> handleStopAudioRecording(result)
+                "cancelAudioRecording" -> {
+                    cleanupMediaRecorder(deleteFile = true)
+                    result.success(true)
+                }
+                "startAudioPlayback" -> {
+                    val path = call.argument<String>("filePath")
+                    val posMs = call.argument<Int>("positionMs") ?: 0
+                    if (path.isNullOrBlank()) {
+                        result.error("invalid_arg", "Missing filePath.", null)
+                    } else {
+                        handleStartAudioPlayback(path, posMs, result)
+                    }
+                }
+                "pauseAudioPlayback" -> {
+                    var pos = 0
+                    try {
+                        val mp = mediaPlayer
+                        if (mp != null && mp.isPlaying) {
+                            mp.pause()
+                            pos = mp.currentPosition
+                        }
+                        mainHandler.removeCallbacks(playbackTicker)
+                    } catch (_: Throwable) {}
+                    result.success(pos)
+                }
+                "stopAudioPlayback" -> {
+                    cleanupMediaPlayer()
+                    result.success(true)
+                }
+                "deleteAudioFile" -> {
+                    val path = call.argument<String>("filePath")
+                    if (!path.isNullOrBlank()) {
+                        if (playingFilePath == path) {
+                            cleanupMediaPlayer()
+                        }
+                        val deleted = try {
+                            File(path).let { if (it.exists()) it.delete() else true }
+                        } catch (_: Throwable) {
+                            false
+                        }
+                        result.success(deleted)
+                    } else {
+                        result.success(false)
+                    }
+                }
+                "openAppSettings" -> {
+                    try {
+                        val intent = Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:$packageName")
+                        )
+                        startActivity(intent)
+                        result.success(true)
+                    } catch (_: Throwable) {
+                        result.success(false)
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private fun ensureRecordPermission(
+        onGranted: () -> Unit,
+        onDenied: (permanentlyDenied: Boolean) -> Unit,
+    ) {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            onGranted()
+            return
+        }
+        pendingPermDenied?.invoke(false)
+        pendingPermGranted = onGranted
+        pendingPermDenied = onDenied
+        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_RECORD_AUDIO)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_RECORD_AUDIO) {
+            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            val onGrant = pendingPermGranted
+            val onDeny = pendingPermDenied
+            pendingPermGranted = null
+            pendingPermDenied = null
+            if (granted) {
+                onGrant?.invoke()
+            } else {
+                val permDenied = !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)
+                onDeny?.invoke(permDenied)
+            }
+        }
+    }
+
+    private fun handleStartVoiceTyping(localeId: String?, result: MethodChannel.Result) {
+        if (mediaRecorder != null) {
+            result.error("busy_recording", "Stop audio recording before starting voice typing.", null)
+            return
+        }
+        ensureRecordPermission(
+            onGranted = {
+                startSpeechSession(localeId, result)
+            },
+            onDenied = { permDenied ->
+                result.error(
+                    if (permDenied) "permission_permanently_denied" else "permission_denied",
+                    "Microphone permission is required for voice typing.",
+                    null,
+                )
+            },
+        )
+    }
+
+    private fun createSpeechIntent(localeId: String?): Intent {
+        return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+            val langTag = if (!localeId.isNullOrBlank()) localeId else Locale.getDefault().toLanguageTag()
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, langTag)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak calculation or note")
+        }
+    }
+
+    private fun launchSpeechIntentDialog(localeId: String?): Boolean {
+        val intent = createSpeechIntent(localeId)
+        if (intent.resolveActivity(packageManager) == null) {
+            return false
+        }
+        return try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQ_SPEECH_INTENT)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun startSpeechSession(localeId: String?, result: MethodChannel.Result) {
+        cleanupSpeechRecognizer()
+        hasSpeechPartialOrFinal = false
+        speechDialogFallbackTried = false
+
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            if (launchSpeechIntentDialog(localeId)) {
+                isListeningSpeech = true
+                voiceChannel?.invokeMethod("onVoiceTypingState", mapOf("state" to "ready"))
+                result.success(mapOf("started" to true, "mode" to "dialog"))
+            } else {
+                result.error(
+                    "speech_unavailable",
+                    "Speech recognition service is unavailable on this device. You can still record audio notes.",
+                    null,
+                )
+            }
+            return
+        }
+
+        try {
+            val sr = SpeechRecognizer.createSpeechRecognizer(this)
+            speechRecognizer = sr
+            isListeningSpeech = true
+            voiceChannel?.invokeMethod("onVoiceTypingState", mapOf("state" to "starting"))
+
+            sr.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {
+                    voiceChannel?.invokeMethod("onVoiceTypingState", mapOf("state" to "ready"))
+                }
+
+                override fun onBeginningOfSpeech() {
+                    voiceChannel?.invokeMethod("onVoiceTypingState", mapOf("state" to "speaking"))
+                }
+
+                override fun onRmsChanged(rmsdB: Float) {
+                    voiceChannel?.invokeMethod("onVoiceTypingRms", mapOf("rms" to rmsdB.toDouble()))
+                }
+
+                override fun onBufferReceived(buffer: ByteArray?) {}
+
+                override fun onEndOfSpeech() {
+                    voiceChannel?.invokeMethod("onVoiceTypingState", mapOf("state" to "processing"))
+                }
+
+                override fun onError(error: Int) {
+                    if (!hasSpeechPartialOrFinal && !speechDialogFallbackTried &&
+                        (error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS)
+                    ) {
+                        speechDialogFallbackTried = true
+                        cleanupSpeechRecognizer()
+                        if (launchSpeechIntentDialog(localeId)) {
+                            isListeningSpeech = true
+                            voiceChannel?.invokeMethod("onVoiceTypingState", mapOf("state" to "ready"))
+                            return
+                        }
+                    }
+
+                    isListeningSpeech = false
+                    cleanupSpeechRecognizer()
+                    val msg = when (error) {
+                        SpeechRecognizer.ERROR_NO_MATCH,
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech detected. Please speak clearly and try again."
+                        SpeechRecognizer.ERROR_AUDIO -> "Could not access microphone audio."
+                        SpeechRecognizer.ERROR_NETWORK,
+                        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Network error during voice recognition."
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission is required."
+                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Speech recognizer is busy. Try again."
+                        else -> "Voice typing could not complete (code $error)."
+                    }
+                    voiceChannel?.invokeMethod(
+                        "onVoiceTypingError",
+                        mapOf("code" to error.toString(), "message" to msg),
+                    )
+                    voiceChannel?.invokeMethod("onVoiceTypingState", mapOf("state" to "done"))
+                }
+
+                override fun onResults(results: Bundle?) {
+                    isListeningSpeech = false
+                    val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    val spoken = list?.firstOrNull()?.trim().orEmpty()
+                    cleanupSpeechRecognizer()
+                    if (spoken.isNotEmpty()) {
+                        hasSpeechPartialOrFinal = true
+                        voiceChannel?.invokeMethod("onVoiceTypingResult", mapOf("text" to spoken))
+                    } else {
+                        voiceChannel?.invokeMethod(
+                            "onVoiceTypingError",
+                            mapOf("code" to "empty", "message" to "No speech detected. Please try again."),
+                        )
+                    }
+                    voiceChannel?.invokeMethod("onVoiceTypingState", mapOf("state" to "done"))
+                }
+
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val list = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    val partial = list?.firstOrNull()?.trim().orEmpty()
+                    if (partial.isNotEmpty()) {
+                        hasSpeechPartialOrFinal = true
+                        voiceChannel?.invokeMethod("onVoiceTypingPartial", mapOf("text" to partial))
+                    }
+                }
+
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+
+            sr.startListening(createSpeechIntent(localeId))
+            result.success(mapOf("started" to true, "mode" to "inline"))
+        } catch (t: Throwable) {
+            cleanupSpeechRecognizer()
+            if (launchSpeechIntentDialog(localeId)) {
+                isListeningSpeech = true
+                voiceChannel?.invokeMethod("onVoiceTypingState", mapOf("state" to "ready"))
+                result.success(mapOf("started" to true, "mode" to "dialog"))
+            } else {
+                result.error("speech_error", t.message ?: "Failed to start voice typing.", null)
+            }
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_SPEECH_INTENT) {
+            isListeningSpeech = false
+            if (resultCode == Activity.RESULT_OK && data != null) {
+                val list = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                val spoken = list?.firstOrNull()?.trim().orEmpty()
+                if (spoken.isNotEmpty()) {
+                    voiceChannel?.invokeMethod("onVoiceTypingResult", mapOf("text" to spoken))
+                }
+            }
+            voiceChannel?.invokeMethod("onVoiceTypingState", mapOf("state" to "done"))
+        }
+    }
+
+    private fun cleanupSpeechRecognizer() {
+        isListeningSpeech = false
+        try {
+            speechRecognizer?.cancel()
+            speechRecognizer?.destroy()
+        } catch (_: Throwable) {}
+        speechRecognizer = null
+    }
+
+    private fun handleStartAudioRecording(result: MethodChannel.Result) {
+        if (isListeningSpeech) {
+            cleanupSpeechRecognizer()
+            voiceChannel?.invokeMethod("onVoiceTypingState", mapOf("state" to "done"))
+        }
+        cleanupMediaPlayer()
+        ensureRecordPermission(
+            onGranted = {
+                try {
+                    cleanupMediaRecorder(deleteFile = true)
+                    val dir = File(filesDir, "voice_notes").apply { mkdirs() }
+                    val outFile = File(dir, "voice_${System.currentTimeMillis()}.m4a")
+                    val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        MediaRecorder(this)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        MediaRecorder()
+                    }
+                    recorder.apply {
+                        setAudioSource(MediaRecorder.AudioSource.MIC)
+                        setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                        setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                        setAudioEncodingBitRate(96000)
+                        setAudioSamplingRate(44100)
+                        setOutputFile(outFile.absolutePath)
+                        prepare()
+                        start()
+                    }
+                    mediaRecorder = recorder
+                    recordingFile = outFile
+                    recordingStartMs = SystemClock.elapsedRealtime()
+                    result.success(mapOf("started" to true, "filePath" to outFile.absolutePath))
+                } catch (t: Throwable) {
+                    cleanupMediaRecorder(deleteFile = true)
+                    result.error("recorder_error", t.message ?: "Unable to start audio recording.", null)
+                }
+            },
+            onDenied = { permDenied ->
+                result.error(
+                    if (permDenied) "permission_permanently_denied" else "permission_denied",
+                    "Microphone permission is required to record voice notes.",
+                    null,
+                )
+            },
+        )
+    }
+
+    private fun handleStopAudioRecording(result: MethodChannel.Result) {
+        val recorder = mediaRecorder
+        val file = recordingFile
+        if (recorder == null || file == null) {
+            result.success(null)
+            return
+        }
+        val elapsedMs = (SystemClock.elapsedRealtime() - recordingStartMs).coerceAtLeast(0L)
+        var stoppedOk = false
+        try {
+            recorder.stop()
+            stoppedOk = true
+        } catch (_: Throwable) {
+            stoppedOk = false
+        } finally {
+            try {
+                recorder.release()
+            } catch (_: Throwable) {}
+            mediaRecorder = null
+        }
+
+        if (!stoppedOk || !file.exists() || file.length() == 0L) {
+            try {
+                if (file.exists()) file.delete()
+            } catch (_: Throwable) {}
+            recordingFile = null
+            result.error("recording_too_short", "Recording was too short to save. Please try again.", null)
+            return
+        }
+
+        recordingFile = null
+        result.success(
+            mapOf(
+                "filePath" to file.absolutePath,
+                "durationMs" to elapsedMs.toInt(),
+            ),
+        )
+    }
+
+    private fun cleanupMediaRecorder(deleteFile: Boolean) {
+        try {
+            mediaRecorder?.stop()
+        } catch (_: Throwable) {}
+        try {
+            mediaRecorder?.release()
+        } catch (_: Throwable) {}
+        mediaRecorder = null
+        if (deleteFile) {
+            try {
+                recordingFile?.let { if (it.exists()) it.delete() }
+            } catch (_: Throwable) {}
+            recordingFile = null
+        }
+    }
+
+    private fun handleStartAudioPlayback(filePath: String, positionMs: Int, result: MethodChannel.Result) {
+        val file = File(filePath)
+        if (!file.exists()) {
+            result.error("file_missing", "Recorded audio file could not be found.", null)
+            return
+        }
+        cleanupMediaPlayer()
+        try {
+            val mp = MediaPlayer()
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build(),
+            )
+            mp.setDataSource(filePath)
+            mp.prepare()
+            if (positionMs > 0 && positionMs < mp.duration) {
+                mp.seekTo(positionMs)
+            }
+            mp.setOnCompletionListener {
+                val finishedPath = playingFilePath
+                cleanupMediaPlayer()
+                if (finishedPath != null) {
+                    voiceChannel?.invokeMethod("onPlaybackComplete", mapOf("filePath" to finishedPath))
+                }
+            }
+            mp.start()
+            mediaPlayer = mp
+            playingFilePath = filePath
+            mainHandler.post(playbackTicker)
+            result.success(
+                mapOf(
+                    "playing" to true,
+                    "durationMs" to mp.duration,
+                ),
+            )
+        } catch (t: Throwable) {
+            cleanupMediaPlayer()
+            result.error("playback_error", t.message ?: "Unable to play audio clip.", null)
+        }
+    }
+
+    private fun cleanupMediaPlayer() {
+        mainHandler.removeCallbacks(playbackTicker)
+        playingFilePath = null
+        try {
+            mediaPlayer?.stop()
+        } catch (_: Throwable) {}
+        try {
+            mediaPlayer?.release()
+        } catch (_: Throwable) {}
+        mediaPlayer = null
+    }
+
+    override fun onDestroy() {
+        cleanupSpeechRecognizer()
+        cleanupMediaRecorder(deleteFile = true)
+        cleanupMediaPlayer()
+        pendingPermGranted = null
+        pendingPermDenied = null
+        voiceChannel?.setMethodCallHandler(null)
+        voiceChannel = null
+        super.onDestroy()
     }
 }

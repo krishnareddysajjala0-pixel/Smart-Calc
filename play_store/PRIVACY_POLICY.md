@@ -14,6 +14,7 @@ Smart Calc respects your privacy. All notes, calculations, custom variables, use
 - **Currency Exchange Rate Updates:** When you refresh currency exchange rates or perform currency conversions, Smart Calc requests public exchange rate data from `open.er-api.com` (fiat rates) and CoinGecko's public API (cryptocurrency prices). Only standard network HTTP request metadata required to return exchange rates is involved; no personal data, notes, or device identifiers are sent.
 
 ## 4. Optional Device Permissions
+- **Microphone (`RECORD_AUDIO`):** Used strictly when you tap the Voice Typing mic button (speech-to-text input via your device's speech recognition service) or the Record Voice Note button (saving local audio clips attached to your notes). Smart Calc never accesses the microphone in the background or uploads your recorded audio clips to developer servers.
 - **Display Over Other Apps (`SYSTEM_ALERT_WINDOW`), Foreground Service (`FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE`), & Notifications (`POST_NOTIFICATIONS`):** Used solely if you explicitly enable the Floating Widget mode so you can calculate over other apps with a persistent control notification.
 - **Vibrate (`VIBRATE`) & Keep Screen On (`WAKE_LOCK`):** Used only when haptic keypad feedback or "No Screen Timeout" is toggled on in Settings.
 

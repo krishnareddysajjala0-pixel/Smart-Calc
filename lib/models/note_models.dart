@@ -1,24 +1,86 @@
+class VoiceMemoAttachment {
+  final String id;
+  final String filePath;
+  final String title;
+  final int durationMs;
+  final DateTime createdAt;
+
+  const VoiceMemoAttachment({
+    required this.id,
+    required this.filePath,
+    required this.title,
+    required this.durationMs,
+    required this.createdAt,
+  });
+
+  VoiceMemoAttachment copyWith({
+    String? id,
+    String? filePath,
+    String? title,
+    int? durationMs,
+    DateTime? createdAt,
+  }) =>
+      VoiceMemoAttachment(
+        id: id ?? this.id,
+        filePath: filePath ?? this.filePath,
+        title: title ?? this.title,
+        durationMs: durationMs ?? this.durationMs,
+        createdAt: createdAt ?? this.createdAt,
+      );
+
+  String get formattedDuration {
+    final totalSec = (durationMs / 1000).round().clamp(0, 35999);
+    final mins = totalSec ~/ 60;
+    final secs = (totalSec % 60).toString().padLeft(2, '0');
+    return '$mins:$secs';
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'filePath': filePath,
+        'title': title,
+        'durationMs': durationMs,
+        'createdAt': createdAt.toIso8601String(),
+      };
+
+  factory VoiceMemoAttachment.fromJson(Map<String, dynamic> json) =>
+      VoiceMemoAttachment(
+        id: json['id'] as String,
+        filePath: json['filePath'] as String,
+        title: json['title'] as String? ?? 'Voice Note',
+        durationMs: (json['durationMs'] as num?)?.toInt() ?? 0,
+        createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
+            DateTime.now(),
+      );
+}
+
 class NoteVersion {
   final String id;
   final DateTime savedAt;
   final String content;
+  final List<VoiceMemoAttachment> voiceMemos;
 
   const NoteVersion({
     required this.id,
     required this.savedAt,
     required this.content,
+    this.voiceMemos = const [],
   });
 
   Map<String, dynamic> toJson() => {
         'id': id,
         'savedAt': savedAt.toIso8601String(),
         'content': content,
+        'voiceMemos': voiceMemos.map((v) => v.toJson()).toList(),
       };
 
   factory NoteVersion.fromJson(Map<String, dynamic> json) => NoteVersion(
         id: json['id'] as String,
         savedAt: DateTime.parse(json['savedAt'] as String),
         content: json['content'] as String,
+        voiceMemos: (json['voiceMemos'] as List<dynamic>? ?? [])
+            .map((e) => VoiceMemoAttachment.fromJson(e as Map<String, dynamic>))
+            .toList(),
       );
 }
 
@@ -73,6 +135,7 @@ class SavedNoteFile {
   final DateTime updatedAt;
   final bool isDeleted;
   final List<NoteVersion> history;
+  final List<VoiceMemoAttachment> voiceMemos;
 
   const SavedNoteFile({
     required this.id,
@@ -83,6 +146,7 @@ class SavedNoteFile {
     required this.updatedAt,
     this.isDeleted = false,
     this.history = const [],
+    this.voiceMemos = const [],
   });
 
   SavedNoteFile copyWith({
@@ -95,6 +159,7 @@ class SavedNoteFile {
     DateTime? updatedAt,
     bool? isDeleted,
     List<NoteVersion>? history,
+    List<VoiceMemoAttachment>? voiceMemos,
   }) =>
       SavedNoteFile(
         id: id ?? this.id,
@@ -105,6 +170,7 @@ class SavedNoteFile {
         updatedAt: updatedAt ?? this.updatedAt,
         isDeleted: isDeleted ?? this.isDeleted,
         history: history ?? this.history,
+        voiceMemos: voiceMemos ?? this.voiceMemos,
       );
 
   Map<String, dynamic> toJson() => {
@@ -116,6 +182,7 @@ class SavedNoteFile {
         'updatedAt': updatedAt.toIso8601String(),
         'isDeleted': isDeleted,
         'history': history.map((v) => v.toJson()).toList(),
+        'voiceMemos': voiceMemos.map((v) => v.toJson()).toList(),
       };
 
   factory SavedNoteFile.fromJson(Map<String, dynamic> json) => SavedNoteFile(
@@ -129,6 +196,9 @@ class SavedNoteFile {
         history: (json['history'] as List<dynamic>? ?? [])
             .map((e) => NoteVersion.fromJson(e as Map<String, dynamic>))
             .toList(),
+        voiceMemos: (json['voiceMemos'] as List<dynamic>? ?? [])
+            .map((e) => VoiceMemoAttachment.fromJson(e as Map<String, dynamic>))
+            .toList(),
       );
 }
 
@@ -136,18 +206,26 @@ class DraftNote {
   final String id;
   final String content;
   final DateTime updatedAt;
+  final List<VoiceMemoAttachment> voiceMemos;
 
   const DraftNote({
     required this.id,
     required this.content,
     required this.updatedAt,
+    this.voiceMemos = const [],
   });
 
   String get previewTitle {
     final first = content
         .split('\n')
         .map((e) => e.trim())
-        .firstWhere((e) => e.isNotEmpty, orElse: () => 'Empty Draft');
+        .firstWhere((e) => e.isNotEmpty, orElse: () => '');
+    if (first.isEmpty) {
+      if (voiceMemos.isEmpty) return 'Empty Draft';
+      return voiceMemos.length == 1
+          ? '${voiceMemos.first.title} (audio)'
+          : 'Voice Note (${voiceMemos.length} clips)';
+    }
     return first.length > 40 ? '${first.substring(0, 40)}...' : first;
   }
 
@@ -155,12 +233,16 @@ class DraftNote {
         'id': id,
         'content': content,
         'updatedAt': updatedAt.toIso8601String(),
+        'voiceMemos': voiceMemos.map((v) => v.toJson()).toList(),
       };
 
   factory DraftNote.fromJson(Map<String, dynamic> json) => DraftNote(
         id: json['id'] as String,
         content: json['content'] as String,
         updatedAt: DateTime.parse(json['updatedAt'] as String),
+        voiceMemos: (json['voiceMemos'] as List<dynamic>? ?? [])
+            .map((e) => VoiceMemoAttachment.fromJson(e as Map<String, dynamic>))
+            .toList(),
       );
 }
 

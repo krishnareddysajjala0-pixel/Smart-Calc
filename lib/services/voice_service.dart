@@ -1,0 +1,447 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import '../models/note_models.dart';
+
+/// Formats spoken phrases into clean notepad calculator text & expressions.
+class VoiceMathFormatter {
+  static String formatSpeechToNoteText(String raw) {
+    var text = raw.trim();
+    if (text.isEmpty) return '';
+
+    // Line breaks
+    text = text.replaceAll(
+      RegExp(r'\s*\b(?:new line|next line)\b\s*', caseSensitive: false),
+      '\n',
+    );
+
+    // Parentheses
+    text = text.replaceAll(
+      RegExp(r'\b(?:open|left) parenthesis\b\s*', caseSensitive: false),
+      '(',
+    );
+    text = text.replaceAll(
+      RegExp(r'\s*\b(?:close|right) parenthesis\b', caseSensitive: false),
+      ')',
+    );
+
+    // Percentages attached to preceding number or ')'
+    text = text.replaceAllMapped(
+      RegExp(r'(\d|\))\s*\bper\s?cent\b', caseSensitive: false),
+      (m) => '${m.group(1)}%',
+    );
+
+    // Arithmetic operators
+    text = text.replaceAllMapped(
+      RegExp(r'(\S)\s+\bdivided by\b\s+', caseSensitive: false),
+      (m) => '${m.group(1)} / ',
+    );
+    text = text.replaceAll(
+      RegExp(r'\bmultiplied by\b', caseSensitive: false),
+      '*',
+    );
+    text = text.replaceAllMapped(
+      RegExp(r'(\d|\)|\$|#)\s+\btimes\b\s+(?=\d|\(|\$|#)',
+          caseSensitive: false),
+      (m) => '${m.group(1)} * ',
+    );
+    text = text.replaceAll(
+      RegExp(r'\bplus\b', caseSensitive: false),
+      '+',
+    );
+    text = text.replaceAllMapped(
+      RegExp(r'(\d|\)|\$|#)\s+\bminus\b\s+(?=\d|\(|\$|#)',
+          caseSensitive: false),
+      (m) => '${m.group(1)} - ',
+    );
+    text = text.replaceAll(
+      RegExp(r'\bminus\b(?=\s+\d)', caseSensitive: false),
+      '-',
+    );
+    text = text.replaceAllMapped(
+      RegExp(r'(\S)\s+\bequals\b', caseSensitive: false),
+      (m) => '${m.group(1)} =',
+    );
+
+    // Collapse repeated spaces on each line without collapsing newlines
+    final lines = text
+        .split('\n')
+        .map((line) => line.replaceAll(RegExp(r'[ \t]{2,}'), ' ').trim())
+        .toList();
+    return lines.join('\n').trim();
+  }
+}
+
+class VoiceOperationResult {
+  final bool ok;
+  final String? errorCode;
+  final String? errorMessage;
+
+  const VoiceOperationResult.success()
+      : ok = true,
+        errorCode = null,
+        errorMessage = null;
+
+  const VoiceOperationResult.failure(this.errorCode, this.errorMessage)
+      : ok = false;
+
+  bool get isPermanentlyDenied => errorCode == 'permission_permanently_denied';
+}
+
+/// Manages Voice Typing (speech-to-text), Voice Memo recording, and audio playback.
+class VoiceService extends ChangeNotifier {
+  static const MethodChannel _channel = MethodChannel('com.krish.calc/voice');
+
+  bool _isListening = false;
+  bool get isListening => _isListening;
+
+  String _listeningStage = 'idle';
+  String get listeningStage => _listeningStage;
+
+  String _partialText = '';
+  String get partialText => _partialText;
+
+  bool _isRecording = false;
+  bool get isRecording => _isRecording;
+
+  Duration _recordingElapsed = Duration.zero;
+  Duration get recordingElapsed => _recordingElapsed;
+
+  String? _playingFilePath;
+  String? get playingFilePath => _playingFilePath;
+
+  bool _isPlaying = false;
+  bool get isPlaying => _isPlaying;
+
+  int _playbackPositionMs = 0;
+  int get playbackPositionMs => _playbackPositionMs;
+
+  int _playbackDurationMs = 0;
+  int get playbackDurationMs => _playbackDurationMs;
+
+  Timer? _recordingTimer;
+  DateTime? _recordingStartedAt;
+
+  void Function(String formattedText)? _onFinalTranscript;
+  void Function(String code, String message)? _onVoiceTypingError;
+
+  VoiceService() {
+    _channel.setMethodCallHandler(_onPlatformMethod);
+  }
+
+  static bool get _supportsNativeVoice =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  String get formattedRecordingElapsed {
+    final totalSec = _recordingElapsed.inSeconds;
+    final mins = totalSec ~/ 60;
+    final secs = (totalSec % 60).toString().padLeft(2, '0');
+    return '$mins:$secs';
+  }
+
+  Future<dynamic> _onPlatformMethod(MethodCall call) async {
+    final args = (call.arguments as Map?)?.cast<String, dynamic>() ?? const {};
+    switch (call.method) {
+      case 'onVoiceTypingState':
+        final st = args['state'] as String? ?? 'idle';
+        if (st == 'done' || st == 'idle') {
+          _isListening = false;
+          _listeningStage = 'idle';
+          _partialText = '';
+        } else {
+          _isListening = true;
+          _listeningStage = st;
+        }
+        notifyListeners();
+        break;
+      case 'onVoiceTypingPartial':
+        _partialText = args['text'] as String? ?? '';
+        notifyListeners();
+        break;
+      case 'onVoiceTypingResult':
+        final raw = args['text'] as String? ?? '';
+        _isListening = false;
+        _listeningStage = 'idle';
+        _partialText = '';
+        notifyListeners();
+        final formatted = VoiceMathFormatter.formatSpeechToNoteText(raw);
+        if (formatted.isNotEmpty) {
+          _onFinalTranscript?.call(formatted);
+        }
+        break;
+      case 'onVoiceTypingError':
+        final code = args['code'] as String? ?? 'speech_error';
+        final msg = args['message'] as String? ?? 'Voice typing failed.';
+        _isListening = false;
+        _listeningStage = 'idle';
+        _partialText = '';
+        notifyListeners();
+        _onVoiceTypingError?.call(code, msg);
+        break;
+      case 'onPlaybackPosition':
+        _playingFilePath = args['filePath'] as String?;
+        _playbackPositionMs = (args['positionMs'] as num?)?.toInt() ?? 0;
+        _playbackDurationMs = (args['durationMs'] as num?)?.toInt() ?? 0;
+        _isPlaying = true;
+        notifyListeners();
+        break;
+      case 'onPlaybackComplete':
+        _isPlaying = false;
+        _playingFilePath = null;
+        _playbackPositionMs = 0;
+        _playbackDurationMs = 0;
+        notifyListeners();
+        break;
+    }
+    return null;
+  }
+
+  Future<VoiceOperationResult> startVoiceTyping({
+    required void Function(String formattedText) onFinalText,
+    required void Function(String code, String message) onError,
+    String? localeId,
+  }) async {
+    _onFinalTranscript = onFinalText;
+    _onVoiceTypingError = onError;
+
+    if (!_supportsNativeVoice) {
+      return const VoiceOperationResult.failure(
+        'unsupported',
+        'Voice typing is supported on Android devices.',
+      );
+    }
+
+    if (_isRecording) {
+      return const VoiceOperationResult.failure(
+        'busy_recording',
+        'Stop audio recording before starting voice typing.',
+      );
+    }
+
+    try {
+      await _channel.invokeMethod('startVoiceTyping', {
+        if (localeId != null) 'localeId': localeId,
+      });
+      _isListening = true;
+      _listeningStage = 'starting';
+      _partialText = '';
+      notifyListeners();
+      return const VoiceOperationResult.success();
+    } on PlatformException catch (e) {
+      _isListening = false;
+      _listeningStage = 'idle';
+      notifyListeners();
+      return VoiceOperationResult.failure(
+        e.code,
+        e.message ?? 'Unable to start voice typing.',
+      );
+    } on MissingPluginException {
+      return const VoiceOperationResult.failure(
+        'unavailable',
+        'Voice typing service is not available in this environment.',
+      );
+    }
+  }
+
+  Future<void> stopVoiceTyping() async {
+    try {
+      await _channel.invokeMethod('stopVoiceTyping');
+    } catch (_) {
+      _isListening = false;
+      _listeningStage = 'idle';
+      notifyListeners();
+    }
+  }
+
+  Future<void> cancelVoiceTyping() async {
+    _isListening = false;
+    _listeningStage = 'idle';
+    _partialText = '';
+    notifyListeners();
+    try {
+      await _channel.invokeMethod('cancelVoiceTyping');
+    } catch (_) {}
+  }
+
+  Future<VoiceOperationResult> startAudioRecording() async {
+    if (!_supportsNativeVoice) {
+      return const VoiceOperationResult.failure(
+        'unsupported',
+        'Audio recording is supported on Android devices.',
+      );
+    }
+    if (_isListening) {
+      await cancelVoiceTyping();
+    }
+    if (_isPlaying) {
+      await stopPlayback();
+    }
+
+    try {
+      await _channel.invokeMethod('startAudioRecording');
+      _isRecording = true;
+      _recordingElapsed = Duration.zero;
+      _recordingStartedAt = DateTime.now();
+      _recordingTimer?.cancel();
+      _recordingTimer = Timer.periodic(const Duration(milliseconds: 250), (_) {
+        if (!_isRecording || _recordingStartedAt == null) return;
+        _recordingElapsed = DateTime.now().difference(_recordingStartedAt!);
+        notifyListeners();
+      });
+      notifyListeners();
+      return const VoiceOperationResult.success();
+    } on PlatformException catch (e) {
+      _stopRecordingTimer();
+      _isRecording = false;
+      notifyListeners();
+      return VoiceOperationResult.failure(
+        e.code,
+        e.message ?? 'Unable to start audio recording.',
+      );
+    } on MissingPluginException {
+      return const VoiceOperationResult.failure(
+        'unavailable',
+        'Audio recording is not available in this environment.',
+      );
+    }
+  }
+
+  Future<({VoiceMemoAttachment? memo, VoiceOperationResult result})>
+      stopAudioRecording({required int nextIndex}) async {
+    _stopRecordingTimer();
+    final fallbackDuration = _recordingElapsed.inMilliseconds;
+    _isRecording = false;
+    _recordingElapsed = Duration.zero;
+    notifyListeners();
+
+    try {
+      final res = (await _channel.invokeMethod<Map<dynamic, dynamic>>(
+              'stopAudioRecording'))
+          ?.cast<String, dynamic>();
+      if (res == null || (res['filePath'] as String? ?? '').isEmpty) {
+        return (
+          memo: null,
+          result: const VoiceOperationResult.failure(
+              'recorder_empty', 'No audio was recorded.'),
+        );
+      }
+      final now = DateTime.now();
+      final durationMs = (res['durationMs'] as num?)?.toInt() ?? fallbackDuration;
+      final memo = VoiceMemoAttachment(
+        id: now.microsecondsSinceEpoch.toString(),
+        filePath: res['filePath'] as String,
+        title: 'Voice $nextIndex',
+        durationMs: durationMs,
+        createdAt: now,
+      );
+      return (memo: memo, result: const VoiceOperationResult.success());
+    } on PlatformException catch (e) {
+      return (
+        memo: null,
+        result: VoiceOperationResult.failure(
+          e.code,
+          e.message ?? 'Failed to save recorded audio.',
+        ),
+      );
+    } catch (_) {
+      return (
+        memo: null,
+        result: const VoiceOperationResult.failure(
+            'recorder_error', 'Failed to stop recording.'),
+      );
+    }
+  }
+
+  Future<void> cancelAudioRecording() async {
+    _stopRecordingTimer();
+    _isRecording = false;
+    _recordingElapsed = Duration.zero;
+    notifyListeners();
+    try {
+      await _channel.invokeMethod('cancelAudioRecording');
+    } catch (_) {}
+  }
+
+  Future<VoiceOperationResult> togglePlayback(VoiceMemoAttachment memo) async {
+    if (!_supportsNativeVoice) {
+      return const VoiceOperationResult.failure(
+        'unsupported',
+        'Audio playback is supported on Android devices.',
+      );
+    }
+
+    if (_isPlaying && _playingFilePath == memo.filePath) {
+      await stopPlayback();
+      return const VoiceOperationResult.success();
+    }
+
+    try {
+      final res = (await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'startAudioPlayback',
+        {'filePath': memo.filePath, 'positionMs': 0},
+      ))
+          ?.cast<String, dynamic>();
+      _playingFilePath = memo.filePath;
+      _isPlaying = true;
+      _playbackPositionMs = 0;
+      _playbackDurationMs =
+          (res?['durationMs'] as num?)?.toInt() ?? memo.durationMs;
+      notifyListeners();
+      return const VoiceOperationResult.success();
+    } on PlatformException catch (e) {
+      _isPlaying = false;
+      _playingFilePath = null;
+      notifyListeners();
+      return VoiceOperationResult.failure(
+        e.code,
+        e.message ?? 'Unable to play voice recording.',
+      );
+    } on MissingPluginException {
+      return const VoiceOperationResult.failure(
+        'unavailable',
+        'Audio playback is unavailable in this environment.',
+      );
+    }
+  }
+
+  Future<void> stopPlayback() async {
+    _isPlaying = false;
+    _playingFilePath = null;
+    _playbackPositionMs = 0;
+    _playbackDurationMs = 0;
+    notifyListeners();
+    try {
+      await _channel.invokeMethod('stopAudioPlayback');
+    } catch (_) {}
+  }
+
+  Future<void> deleteAudioFile(String filePath) async {
+    if (filePath.isEmpty) return;
+    if (_playingFilePath == filePath) {
+      await stopPlayback();
+    }
+    try {
+      await _channel.invokeMethod('deleteAudioFile', {'filePath': filePath});
+    } catch (_) {}
+  }
+
+  Future<bool> openAppSettings() async {
+    try {
+      return await _channel.invokeMethod<bool>('openAppSettings') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _stopRecordingTimer() {
+    _recordingTimer?.cancel();
+    _recordingTimer = null;
+    _recordingStartedAt = null;
+  }
+
+  @override
+  void dispose() {
+    _stopRecordingTimer();
+    super.dispose();
+  }
+}

@@ -8,6 +8,7 @@ import '../models/keypad_models.dart';
 import '../models/note_models.dart';
 import '../services/floating_service.dart';
 import '../services/storage_service.dart';
+import '../services/voice_service.dart';
 
 class UndoEntry {
   final String text;
@@ -19,6 +20,8 @@ class AppController extends ChangeNotifier {
   final StorageService _storage = StorageService();
   final CurrencyConverterEngine currencyEngine = CurrencyConverterEngine();
   late final CalcEngine calcEngine = CalcEngine(currencyEngine);
+  late final VoiceService voiceService = VoiceService()
+    ..addListener(_onVoiceServiceChanged);
 
   bool _loaded = false;
   bool get isLoaded => _loaded;
@@ -70,6 +73,12 @@ class AppController extends ChangeNotifier {
   String _currentText = '';
   String get currentText => _currentText;
 
+  List<VoiceMemoAttachment> _currentVoiceMemos = [];
+  List<VoiceMemoAttachment> get currentVoiceMemos => _currentVoiceMemos;
+
+  bool get hasSaveableContent =>
+      _currentText.trim().isNotEmpty || _currentVoiceMemos.isNotEmpty;
+
   late SheetEvalResult _evalResult = SheetEvalResult(
     lines: const [],
     total: 0,
@@ -103,6 +112,7 @@ class AppController extends ChangeNotifier {
     _userLists = snap.userLists;
     _currentText = snap.currentNoteText;
     _currentFileId = snap.currentFileId;
+    _currentVoiceMemos = List<VoiceMemoAttachment>.from(snap.currentVoiceMemos);
     _isLocked = _settings.passcodeEnabled && _settings.passcode.isNotEmpty;
 
     currencyEngine.loadCachedRates(snap.cachedRates, snap.ratesUpdatedIso);
@@ -117,6 +127,17 @@ class AppController extends ChangeNotifier {
         refreshCurrencyRates();
       }
     }
+  }
+
+  void _onVoiceServiceChanged() {
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    voiceService.removeListener(_onVoiceServiceChanged);
+    voiceService.dispose();
+    super.dispose();
   }
 
   void unlockApp() {
@@ -203,25 +224,36 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> newFile() async {
-    if (_currentText.trim().isNotEmpty && _currentFileId == null) {
-      await _addDraft(_currentText);
+    if (hasSaveableContent && _currentFileId == null) {
+      await _addDraft(_currentText, voiceMemos: _currentVoiceMemos);
     }
     _undoStack.clear();
     _redoStack.clear();
     _currentFileId = null;
     _currentText = '';
+    _currentVoiceMemos = [];
     recompute();
     await _storage.saveCurrentNote('', null);
+    await _storage.saveCurrentVoiceMemos(const []);
+    await voiceService.stopPlayback();
     notifyListeners();
   }
 
-  Future<void> _addDraft(String content) async {
+  Future<void> _addDraft(
+    String content, {
+    List<VoiceMemoAttachment> voiceMemos = const [],
+  }) async {
     // Avoid duplicating exact same recent draft
-    if (_drafts.isNotEmpty && _drafts.first.content == content) return;
+    if (_drafts.isNotEmpty &&
+        _drafts.first.content == content &&
+        _drafts.first.voiceMemos.length == voiceMemos.length) {
+      return;
+    }
     final draft = DraftNote(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
       content: content,
       updatedAt: DateTime.now(),
+      voiceMemos: List<VoiceMemoAttachment>.from(voiceMemos),
     );
     _drafts.insert(0, draft);
     if (_drafts.length > _settings.maxDrafts) {
@@ -231,22 +263,100 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> openDraft(DraftNote draft) async {
-    if (_currentText.trim().isNotEmpty && _currentFileId == null) {
-      await _addDraft(_currentText);
+    if (hasSaveableContent && _currentFileId == null) {
+      await _addDraft(_currentText, voiceMemos: _currentVoiceMemos);
     }
     _undoStack.clear();
     _redoStack.clear();
     _currentFileId = null;
     _currentText = draft.content;
+    _currentVoiceMemos = List<VoiceMemoAttachment>.from(draft.voiceMemos);
     recompute();
     await _storage.saveCurrentNote(_currentText, null);
+    await _storage.saveCurrentVoiceMemos(_currentVoiceMemos);
+    await voiceService.stopPlayback();
     notifyListeners();
   }
 
   Future<void> deleteDraft(String id) async {
+    final removedPaths = _drafts
+        .where((d) => d.id == id)
+        .expand((d) => d.voiceMemos.map((v) => v.filePath))
+        .toList();
     _drafts.removeWhere((d) => d.id == id);
     await _storage.saveDrafts(_drafts);
+    await _deleteUnreferencedAudioFiles(removedPaths);
     notifyListeners();
+  }
+
+  Future<void> addVoiceMemo(VoiceMemoAttachment memo) async {
+    _currentVoiceMemos = [..._currentVoiceMemos, memo];
+    await _storage.saveCurrentVoiceMemos(_currentVoiceMemos);
+    if (_currentFileId != null) {
+      final f = currentFile;
+      if (f != null) {
+        await saveCurrentAsFile(f.title, folderId: f.folderId);
+        return;
+      }
+    }
+    notifyListeners();
+  }
+
+  Future<void> renameVoiceMemo(String memoId, String newTitle) async {
+    final trimmed = newTitle.trim();
+    if (trimmed.isEmpty) return;
+    _currentVoiceMemos = _currentVoiceMemos
+        .map((m) => m.id == memoId ? m.copyWith(title: trimmed) : m)
+        .toList();
+    await _storage.saveCurrentVoiceMemos(_currentVoiceMemos);
+    if (_currentFileId != null) {
+      final f = currentFile;
+      if (f != null) {
+        await saveCurrentAsFile(f.title, folderId: f.folderId);
+        return;
+      }
+    }
+    notifyListeners();
+  }
+
+  Future<void> removeVoiceMemo(String memoId) async {
+    final paths = _currentVoiceMemos
+        .where((m) => m.id == memoId)
+        .map((m) => m.filePath)
+        .toList();
+    _currentVoiceMemos =
+        _currentVoiceMemos.where((m) => m.id != memoId).toList();
+    await _storage.saveCurrentVoiceMemos(_currentVoiceMemos);
+    if (_currentFileId != null && hasSaveableContent) {
+      final f = currentFile;
+      if (f != null) {
+        await saveCurrentAsFile(f.title, folderId: f.folderId);
+      }
+    }
+    await _deleteUnreferencedAudioFiles(paths);
+    notifyListeners();
+  }
+
+  bool _isAudioPathReferenced(String filePath) {
+    if (_currentVoiceMemos.any((m) => m.filePath == filePath)) return true;
+    for (final d in _drafts) {
+      if (d.voiceMemos.any((m) => m.filePath == filePath)) return true;
+    }
+    for (final f in _files) {
+      if (f.voiceMemos.any((m) => m.filePath == filePath)) return true;
+      for (final h in f.history) {
+        if (h.voiceMemos.any((m) => m.filePath == filePath)) return true;
+      }
+    }
+    return false;
+  }
+
+  Future<void> _deleteUnreferencedAudioFiles(List<String> candidatePaths) async {
+    for (final p in candidatePaths.toSet()) {
+      if (!_isAudioPathReferenced(p)) {
+        await voiceService.deleteAudioFile(p);
+      }
+    }
   }
 
   Future<SavedNoteFile> saveCurrentAsFile(String title, {String? folderId}) async {
@@ -254,10 +364,11 @@ class AppController extends ChangeNotifier {
     if (trimmedTitle.isEmpty) {
       throw const FormatException('Please enter a file name.');
     }
-    if (_currentText.trim().isEmpty) {
+    if (!hasSaveableContent) {
       throw const FormatException(
-          'Cannot save an empty file. Please enter calculations or text first.');
+          'Cannot save an empty file. Please enter calculations, notes, or record audio first.');
     }
+    final memosSnapshot = List<VoiceMemoAttachment>.from(_currentVoiceMemos);
     final now = DateTime.now();
     final existingIdx = _files.indexWhere((f) => f.id == _currentFileId);
 
@@ -267,17 +378,20 @@ class AppController extends ChangeNotifier {
         id: now.microsecondsSinceEpoch.toString(),
         savedAt: now,
         content: _currentText,
+        voiceMemos: memosSnapshot,
       );
       final updated = old.copyWith(
         content: _currentText,
         folderId: folderId ?? old.folderId,
         updatedAt: now,
         isDeleted: false,
+        voiceMemos: memosSnapshot,
         history: [version, ...old.history].take(50).toList(),
       );
       _files[existingIdx] = updated;
       await _storage.saveFiles(_files);
       await _storage.saveCurrentNote(_currentText, updated.id);
+      await _storage.saveCurrentVoiceMemos(memosSnapshot);
       notifyListeners();
       return updated;
     }
@@ -289,11 +403,13 @@ class AppController extends ChangeNotifier {
       folderId: folderId,
       createdAt: now,
       updatedAt: now,
+      voiceMemos: memosSnapshot,
       history: [
         NoteVersion(
           id: '${now.microsecondsSinceEpoch}_v1',
           savedAt: now,
           content: _currentText,
+          voiceMemos: memosSnapshot,
         ),
       ],
     );
@@ -301,27 +417,31 @@ class AppController extends ChangeNotifier {
     _currentFileId = file.id;
     await _storage.saveFiles(_files);
     await _storage.saveCurrentNote(_currentText, file.id);
+    await _storage.saveCurrentVoiceMemos(memosSnapshot);
     notifyListeners();
     return file;
   }
 
   Future<void> quickSaveOpenFile() async {
-    if (_currentFileId == null || _currentText.trim().isEmpty) return;
+    if (_currentFileId == null || !hasSaveableContent) return;
     final f = currentFile;
     if (f == null) return;
     await saveCurrentAsFile(f.title, folderId: f.folderId);
   }
 
   Future<void> openFile(SavedNoteFile file) async {
-    if (_currentText.trim().isNotEmpty && _currentFileId == null) {
-      await _addDraft(_currentText);
+    if (hasSaveableContent && _currentFileId == null) {
+      await _addDraft(_currentText, voiceMemos: _currentVoiceMemos);
     }
     _undoStack.clear();
     _redoStack.clear();
     _currentFileId = file.id;
     _currentText = file.content;
+    _currentVoiceMemos = List<VoiceMemoAttachment>.from(file.voiceMemos);
     recompute();
     await _storage.saveCurrentNote(_currentText, _currentFileId);
+    await _storage.saveCurrentVoiceMemos(_currentVoiceMemos);
+    await voiceService.stopPlayback();
     notifyListeners();
   }
 
@@ -329,21 +449,26 @@ class AppController extends ChangeNotifier {
     final idx = _files.indexWhere((f) => f.id == file.id);
     if (idx == -1) return;
     final now = DateTime.now();
+    final versionMemos = List<VoiceMemoAttachment>.from(version.voiceMemos);
     final newVersion = NoteVersion(
       id: now.microsecondsSinceEpoch.toString(),
       savedAt: now,
       content: version.content,
+      voiceMemos: versionMemos,
     );
     _files[idx] = _files[idx].copyWith(
       content: version.content,
       updatedAt: now,
       isDeleted: false,
+      voiceMemos: versionMemos,
       history: [newVersion, ..._files[idx].history].take(50).toList(),
     );
     if (_currentFileId == file.id) {
       _currentText = version.content;
+      _currentVoiceMemos = versionMemos;
       recompute();
       await _storage.saveCurrentNote(_currentText, _currentFileId);
+      await _storage.saveCurrentVoiceMemos(_currentVoiceMemos);
     }
     await _storage.saveFiles(_files);
     notifyListeners();
@@ -372,8 +497,18 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> permanentlyDeleteFile(String id) async {
+    final removedPaths = <String>[];
+    for (final f in _files) {
+      if (f.id == id) {
+        removedPaths.addAll(f.voiceMemos.map((v) => v.filePath));
+        for (final h in f.history) {
+          removedPaths.addAll(h.voiceMemos.map((v) => v.filePath));
+        }
+      }
+    }
     _files.removeWhere((f) => f.id == id);
     await _storage.saveFiles(_files);
+    await _deleteUnreferencedAudioFiles(removedPaths);
     notifyListeners();
   }
 
@@ -420,11 +555,13 @@ class AppController extends ChangeNotifier {
         folderId: newFolder.id,
         createdAt: now,
         updatedAt: now,
+        voiceMemos: List<VoiceMemoAttachment>.from(src.voiceMemos),
         history: [
           NoteVersion(
             id: '${now.microsecondsSinceEpoch}_cv$i',
             savedAt: now,
             content: src.content,
+            voiceMemos: List<VoiceMemoAttachment>.from(src.voiceMemos),
           )
         ],
       ));

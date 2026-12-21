@@ -302,10 +302,17 @@ class _FilesScreenState extends State<FilesScreen>
                     ),
                     ...files.map(
                       (file) => ListTile(
-                        leading: const Icon(Icons.description_outlined),
+                        leading: Icon(
+                          file.voiceMemos.isNotEmpty
+                              ? Icons.audio_file_outlined
+                              : Icons.description_outlined,
+                          color: file.voiceMemos.isNotEmpty
+                              ? const Color(0xFFFF9500)
+                              : null,
+                        ),
                         title: Text(file.title),
                         subtitle: Text(
-                          'Updated ${DateFormat('MMM d, HH:mm').format(file.updatedAt)} • ${file.history.length} versions',
+                          'Updated ${DateFormat('MMM d, HH:mm').format(file.updatedAt)} • ${file.history.length} versions${file.voiceMemos.isNotEmpty ? ' • ${file.voiceMemos.length} audio' : ''}',
                         ),
                         onTap: () async {
                           await widget.controller.openFile(file);
@@ -351,10 +358,16 @@ class _FilesScreenState extends State<FilesScreen>
       itemBuilder: (_, i) {
         final d = drafts[i];
         return ListTile(
-          leading: const Icon(Icons.edit_note),
+          leading: Icon(
+            d.voiceMemos.isNotEmpty
+                ? Icons.mic_none_rounded
+                : Icons.edit_note,
+          ),
           title: Text(d.previewTitle,
               maxLines: 1, overflow: TextOverflow.ellipsis),
-          subtitle: Text(DateFormat('yyyy-MM-dd HH:mm').format(d.updatedAt)),
+          subtitle: Text(
+            '${DateFormat('yyyy-MM-dd HH:mm').format(d.updatedAt)}${d.voiceMemos.isNotEmpty ? ' • ${d.voiceMemos.length} audio' : ''}',
+          ),
           trailing: IconButton(
             icon: const Icon(Icons.delete_outline),
             onPressed: () => widget.controller.deleteDraft(d.id),

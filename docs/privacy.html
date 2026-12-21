@@ -92,6 +92,7 @@
 
     <h2>4. Optional Device Permissions</h2>
     <ul>
+      <li><strong>Microphone (<code>RECORD_AUDIO</code>):</strong> Used strictly when you tap the Voice Typing mic button (speech-to-text input via your device's speech service) or the Record Voice Note button (saving local audio clips attached to your notes). Smart Calc never accesses the microphone in the background or uploads your recorded audio clips to developer servers.</li>
       <li><strong>Display Over Other Apps (<code>SYSTEM_ALERT_WINDOW</code>), Foreground Service (<code>FOREGROUND_SERVICE</code> / <code>FOREGROUND_SERVICE_SPECIAL_USE</code>), &amp; Notifications (<code>POST_NOTIFICATIONS</code>):</strong> Used solely if you explicitly enable Floating Widget mode so you can calculate over other apps with a persistent control notification.</li>
       <li><strong>Vibrate (<code>VIBRATE</code>) &amp; Keep Screen On (<code>WAKE_LOCK</code>):</strong> Used only when haptic keypad feedback or "No Screen Timeout" is toggled on in Settings.</li>
     </ul>

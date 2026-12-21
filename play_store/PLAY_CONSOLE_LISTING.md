@@ -3,7 +3,7 @@
 ## 1. App Identity & Versioning
 - **App Name:** `Smart Calc` (10 / 30 chars)
 - **Package / Application ID:** `com.krish.calc`
-- **Version:** `1.0.0+1` (`versionCode = 1`, `versionName = "1.0.0"` in `pubspec.yaml`)
+- **Version:** `1.1.0+2` (`versionCode = 2`, `versionName = "1.1.0"` in `pubspec.yaml`)
 - **SDK Targets:** `compileSdk = 36`, `targetSdk = 36`, `minSdk = 24` (satisfies Google Play API 35+ target requirement)
 - **Release Signing:** Configured via `android/key.properties` -> `android/app/smart-calc-upload.jks` (`alias: upload`, 2048-bit RSA, valid until 2054; both excluded from Git via `android/.gitignore`).
   - **Upload Key SHA-1:** `D7:3B:1F:F8:CF:49:6E:7D:2B:5C:74:83:0A:DF:C9:F0:D8:A3:5C:C8`
@@ -39,7 +39,8 @@ Output path when run on an unrestricted build host / CI runner:
   - **Percentages & Financials:** Native support for `1000 + 8%`, `2500 - 20%`, `(8% + 2%)`, combinatorics (`n!`, `nPr`, `nCr`), bitwise ops, trig (`sin`, `cos`, `tan` in Deg/Rad/Grad), aggregates (`sum`, `avg`, `median`, `stdev`), and financial functions (`pmt`, `fv`, `pv`, `nper`, `rate`).
   - **Unit & Currency Converter:** Built-in converters across 10 unit categories and 156+ world currencies plus major crypto assets with live refresh.
   - **Custom Keypads & JS Functions:** Phone `5×4` and Tablet `10×4` keypads, seamless `123` math / `ABC` text keyboard switching, swipe/long-press sub-actions, custom keypad layouts, and user-defined JavaScript functions.
-  - **Organized & Private:** Folders, drafts, version history restore, Trash recovery, floating calculator widget, 4-digit passcode/biometric lock, and customizable Light (`Smart Indigo`) & Dark (`Smart Midnight`) themes.
+  - **Voice Typing & Audio Notes:** Dictate notes and spoken calculations hands-free via microphone voice typing, or record voice memos saved alongside any text note for instant playback.
+  - **Organized & Private:** Folders, drafts, version history restore, Trash recovery, floating calculator widget, 4-digit passcode/biometric lock, and customizable Light & Dark themes.
 
 ---
 
