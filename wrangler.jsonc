@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "app",
+  "name": "web",
   "account_id": "3ab54bfa7f5d0540d1d553364f6560da",
   "main": "cloudflare/worker.js",
   "compatibility_date": "2026-12-26",
