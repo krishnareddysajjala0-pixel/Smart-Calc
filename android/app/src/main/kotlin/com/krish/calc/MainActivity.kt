@@ -22,6 +22,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.view.SoundEffectConstants
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -156,6 +157,12 @@ class MainActivity : FlutterFragmentActivity() {
                         } else {
                             result.success(false)
                         }
+                    }
+                    "shareToWhatsApp" -> {
+                        val title = call.argument<String>("title") ?: "smart_calc_note"
+                        val text = call.argument<String>("text") ?: ""
+                        val audioPaths = call.argument<List<String>>("audioPaths") ?: emptyList()
+                        result.success(shareNoteFileToWhatsApp(title, text, audioPaths))
                     }
                     else -> result.notImplemented()
                 }
@@ -690,6 +697,70 @@ class MainActivity : FlutterFragmentActivity() {
             mediaPlayer?.release()
         } catch (_: Throwable) {}
         mediaPlayer = null
+    }
+
+    private fun shareNoteFileToWhatsApp(
+        title: String,
+        text: String,
+        audioPaths: List<String>,
+    ): String {
+        val uris = ArrayList<Uri>()
+        val authority = "$packageName.note_file_provider"
+        val cleanTitle = title.replace(Regex("[^a-zA-Z0-9._ -]"), "_").trim()
+        val fileBase = if (cleanTitle.isEmpty()) "smart_calc_note" else cleanTitle
+
+        try {
+            val shareDir = File(cacheDir, "shared_notes").apply { mkdirs() }
+            if (text.isNotBlank() || audioPaths.isEmpty()) {
+                val noteFile = File(shareDir, "$fileBase.txt")
+                noteFile.writeText(text)
+                uris.add(FileProvider.getUriForFile(this, authority, noteFile))
+            }
+            for (path in audioPaths) {
+                val f = File(path)
+                if (f.exists()) {
+                    uris.add(FileProvider.getUriForFile(this, authority, f))
+                }
+            }
+        } catch (_: Throwable) {
+            return "error"
+        }
+
+        val waPackages = listOf("com.whatsapp", "com.whatsapp.w4b")
+        for (pkg in waPackages) {
+            val intent = if (uris.size <= 1) {
+                Intent(Intent.ACTION_SEND).apply {
+                    type = if (uris.isNotEmpty() && audioPaths.isNotEmpty() && text.isBlank()) "audio/*" else "text/plain"
+                    if (uris.isNotEmpty()) {
+                        putExtra(Intent.EXTRA_STREAM, uris[0])
+                    }
+                    if (text.isNotBlank()) {
+                        putExtra(Intent.EXTRA_TEXT, text)
+                    }
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    setPackage(pkg)
+                }
+            } else {
+                Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                    type = "*/*"
+                    putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                    if (text.isNotBlank()) {
+                        putExtra(Intent.EXTRA_TEXT, text)
+                    }
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    setPackage(pkg)
+                }
+            }
+            if (intent.resolveActivity(packageManager) != null) {
+                return try {
+                    startActivity(intent)
+                    "whatsapp"
+                } catch (_: Throwable) {
+                    "error"
+                }
+            }
+        }
+        return "not_installed"
     }
 
     override fun onDestroy() {

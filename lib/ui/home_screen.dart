@@ -8,6 +8,7 @@ import '../../models/keypad_models.dart';
 import '../../models/note_models.dart';
 import '../../models/theme_presets.dart';
 import '../../services/floating_service.dart';
+import '../../services/sound_haptic_service.dart';
 import '../../services/voice_service.dart';
 import '../../state/app_controller.dart';
 import 'widgets/floating_overlay_card.dart';
@@ -37,6 +38,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _showKeypad = true;
   bool _isTextKeyboardMode = false; // false = 123 custom keypad, true = ABC IME
   bool _draftsExpandedInDrawer = true;
+  int _lastCaretLine = 0;
 
   @override
   void initState() {
@@ -81,7 +83,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _onSelectionChanged() {
-    if (mounted && widget.controller.settings.caretRowHighlighting) {
+    if (!mounted) return;
+    final nextLine =
+        _currentCaretLineIndex(_editorCtrl.text, _editorCtrl.selection);
+    if (widget.controller.settings.caretRowHighlighting ||
+        nextLine != _lastCaretLine) {
+      _lastCaretLine = nextLine;
       setState(() {});
     }
   }
@@ -378,16 +385,71 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final start = val.selection.isValid
         ? val.selection.start.clamp(0, text.length)
         : text.length;
+    final end = val.selection.isValid
+        ? val.selection.end.clamp(0, text.length)
+        : text.length;
     final before = start > 0 ? text[start - 1] : '';
-    final needsSpace = before.isNotEmpty &&
+    final needsLeadingSpace = before.isNotEmpty &&
         before != ' ' &&
         before != '\n' &&
         before != '(' &&
         !spokenText.startsWith('\n') &&
         !spokenText.startsWith('%');
+    final after = end < text.length ? text[end] : '';
+    final needsTrailingSpace = !spokenText.endsWith('\n') &&
+        !spokenText.endsWith(' ') &&
+        !spokenText.endsWith('(') &&
+        after != ' ';
+    final insertText =
+        '${needsLeadingSpace ? ' ' : ''}$spokenText${needsTrailingSpace ? ' ' : ''}';
     _insertTextAtCursor(
-      '${needsSpace ? ' ' : ''}$spokenText',
+      insertText,
       allowSmartSpaces: false,
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _editorFocus.requestFocus();
+      if (_isTextKeyboardMode) {
+        SystemChannels.textInput.invokeMethod('TextInput.show');
+      }
+    });
+  }
+
+  Future<void> _shareCurrentNoteToWhatsApp() async {
+    final title = widget.controller.currentFile?.title ?? 'Smart Calc Note';
+    final hasText = widget.controller.currentText.trim().isNotEmpty;
+    final noteText =
+        hasText ? widget.controller.exportNoteText(includeResults: true) : '';
+    final memos = widget.controller.currentVoiceMemos;
+    final audioPaths = memos.map((m) => m.filePath).toList();
+
+    final status = await SoundHapticService.shareFileToWhatsApp(
+      title: title,
+      text: noteText,
+      audioPaths: audioPaths,
+    );
+    if (status == 'whatsapp') return;
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            status == 'not_installed'
+                ? 'WhatsApp is not installed — opening share options'
+                : 'Could not open WhatsApp directly — opening share options',
+          ),
+        ),
+      );
+    }
+
+    await SharePlus.instance.share(
+      ShareParams(
+        text: noteText.isNotEmpty ? noteText : null,
+        files: audioPaths.isNotEmpty
+            ? audioPaths.map((p) => XFile(p)).toList()
+            : null,
+        subject: title,
+      ),
     );
   }
 
@@ -670,88 +732,110 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final memos = widget.controller.currentVoiceMemos;
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const ListTile(
-              title: Text('Export Note',
-                  style: TextStyle(fontWeight: FontWeight.bold)),
-            ),
-            if (widget.controller.currentText.trim().isNotEmpty) ...[
-              ListTile(
-                leading: const Icon(Icons.share),
-                title: const Text('Share with Calculations & Results'),
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  SharePlus.instance.share(
-                    ShareParams(
-                      text: widget.controller
-                          .exportNoteText(includeResults: true),
-                      subject: widget.controller.currentFile?.title ??
-                          'Smart Calc note',
-                    ),
-                  );
-                },
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const ListTile(
+                dense: true,
+                title: Text('Export Note',
+                    style: TextStyle(fontWeight: FontWeight.bold)),
               ),
               ListTile(
-                leading: const Icon(Icons.notes),
-                title: const Text('Share Expressions Only'),
-                onTap: () {
+                dense: true,
+                leading:
+                    const Icon(Icons.chat_rounded, color: Color(0xFF25D366)),
+                title: const Text('Share to WhatsApp'),
+                subtitle: Text(memos.isNotEmpty
+                    ? 'Send note file & ${memos.length} voice recording(s)'
+                    : 'Send note file & results to WhatsApp'),
+                onTap: () async {
                   Navigator.of(ctx).pop();
-                  SharePlus.instance.share(
-                    ShareParams(
-                      text: widget.controller
-                          .exportNoteText(includeResults: false),
-                      subject: widget.controller.currentFile?.title ??
-                          'Smart Calc note',
-                    ),
-                  );
+                  await _shareCurrentNoteToWhatsApp();
                 },
               ),
-              ListTile(
-                leading: const Icon(Icons.copy),
-                title: const Text('Copy All (Expressions + Results)'),
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  Clipboard.setData(ClipboardData(
-                      text: widget.controller
-                          .exportNoteText(includeResults: true)));
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Copied note and results')),
-                  );
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.content_copy),
-                title: const Text('Copy Expressions Only'),
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  Clipboard.setData(ClipboardData(
-                      text: widget.controller
-                          .exportNoteText(includeResults: false)));
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Copied expressions')),
-                  );
-                },
-              ),
+              if (widget.controller.currentText.trim().isNotEmpty) ...[
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.share),
+                  title: const Text('Share with Calculations & Results'),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    SharePlus.instance.share(
+                      ShareParams(
+                        text: widget.controller
+                            .exportNoteText(includeResults: true),
+                        subject: widget.controller.currentFile?.title ??
+                            'Smart Calc note',
+                      ),
+                    );
+                  },
+                ),
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.notes),
+                  title: const Text('Share Expressions Only'),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    SharePlus.instance.share(
+                      ShareParams(
+                        text: widget.controller
+                            .exportNoteText(includeResults: false),
+                        subject: widget.controller.currentFile?.title ??
+                            'Smart Calc note',
+                      ),
+                    );
+                  },
+                ),
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.copy),
+                  title: const Text('Copy All (Expressions + Results)'),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    Clipboard.setData(ClipboardData(
+                        text: widget.controller
+                            .exportNoteText(includeResults: true)));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Copied note and results')),
+                    );
+                  },
+                ),
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.content_copy),
+                  title: const Text('Copy Expressions Only'),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    Clipboard.setData(ClipboardData(
+                        text: widget.controller
+                            .exportNoteText(includeResults: false)));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Copied expressions')),
+                    );
+                  },
+                ),
+              ],
+              if (memos.isNotEmpty)
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.audiotrack_outlined),
+                  title: Text('Share Voice Recordings (${memos.length})'),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    SharePlus.instance.share(
+                      ShareParams(
+                        files: memos.map((m) => XFile(m.filePath)).toList(),
+                        subject: widget.controller.currentFile?.title ??
+                            'Smart Calc audio',
+                      ),
+                    );
+                  },
+                ),
             ],
-            if (memos.isNotEmpty)
-              ListTile(
-                leading: const Icon(Icons.audiotrack_outlined),
-                title: Text('Share Voice Recordings (${memos.length})'),
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  SharePlus.instance.share(
-                    ShareParams(
-                      files: memos.map((m) => XFile(m.filePath)).toList(),
-                      subject: widget.controller.currentFile?.title ??
-                          'Smart Calc audio',
-                    ),
-                  );
-                },
-              ),
-          ],
+          ),
         ),
       ),
     );
@@ -803,6 +887,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final openFile = widget.controller.currentFile;
     final titleText = openFile?.title ?? 'Smart Calc';
     final fontFam = _resolveFontFamily(settings.fontFamily);
+    final caretLine =
+        _currentCaretLineIndex(_editorCtrl.text, _editorCtrl.selection);
+    final lineItemCount = widget.controller.countLineItemValuesForLine(caretLine);
+    final saveIconColor =
+        theme.isDark ? const Color(0xFF30D158) : const Color(0xFF1B9A3E);
 
     return Scaffold(
       key: _scaffoldKey,
@@ -849,8 +938,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 9),
-                  Expanded(
+                  const SizedBox(width: 8),
+                  Flexible(
                     child: Text(
                       titleText,
                       overflow: settings.ellipsizeLongFilename
@@ -860,6 +949,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         color: Color(theme.actionBarText),
                         fontWeight: FontWeight.w700,
                         letterSpacing: -0.3,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                  Tooltip(
+                    message: 'Items on current line',
+                    child: Container(
+                      key: const Key('line_item_count_badge'),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 7, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: theme.isDark
+                            ? const Color(0xFF0A84FF)
+                            : const Color(0xFF007AFF),
+                        borderRadius: BorderRadius.circular(7),
+                      ),
+                      child: Text(
+                        '$lineItemCount',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                          height: 1.1,
+                        ),
                       ),
                     ),
                   ),
@@ -881,7 +995,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   },
                 ),
                 IconButton(
-                  icon: const Icon(Icons.create_new_folder_outlined),
+                  key: const Key('appbar_save_button'),
+                  icon: Icon(Icons.save_rounded, color: saveIconColor),
                   tooltip: 'Save / Files',
                   onPressed: _showSaveDialog,
                 ),
@@ -1474,8 +1589,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
           ),
           item(Icons.add, 'New File', () => widget.controller.newFile()),
-          item(Icons.create_new_folder_outlined, 'Save', _showSaveDialog),
+          item(Icons.save_rounded, 'Save', _showSaveDialog),
           item(Icons.ios_share, 'Export', _showExportMenu),
+          item(
+            Icons.chat_rounded,
+            'Share to WhatsApp',
+            _shareCurrentNoteToWhatsApp,
+            enabled: widget.controller.hasSaveableContent,
+          ),
           const Divider(height: 1),
           item(
             Icons.undo,

@@ -35,4 +35,26 @@ class SoundHapticService {
     }
     return false;
   }
+
+  /// Shares a note file (.txt + optional audio files) directly to WhatsApp on Android.
+  /// Returns `'whatsapp'`, `'not_installed'`, or `'error'`.
+  static Future<String> shareFileToWhatsApp({
+    required String title,
+    required String text,
+    List<String> audioPaths = const [],
+  }) async {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        final status = await _channel.invokeMethod<String>('shareToWhatsApp', {
+          'title': title,
+          'text': text,
+          'audioPaths': audioPaths,
+        });
+        return status ?? 'error';
+      } catch (_) {
+        return 'error';
+      }
+    }
+    return 'not_installed';
+  }
 }

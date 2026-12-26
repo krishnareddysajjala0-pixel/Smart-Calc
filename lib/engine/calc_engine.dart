@@ -404,6 +404,101 @@ class CalcEngine {
     );
   }
 
+  /// Counts how many item values / numeric operands have been entered on [rawLine].
+  int countLineItemValues(
+    String rawLine, {
+    required AppSettings settings,
+    Map<String, double> variables = const {},
+    List<UserConstant> userConstants = const [],
+    List<UserFunction> userFunctions = const [],
+  }) {
+    var exprBody = _stripComments(rawLine).trim();
+    if (exprBody.isEmpty) return 0;
+
+    final subtotalKw = settings.subtotalKeyword.trim().isEmpty
+        ? 'subtotal'
+        : settings.subtotalKeyword.trim().toLowerCase();
+    final lower = exprBody.toLowerCase();
+    if (lower == subtotalKw || lower == 'total') return 0;
+
+    if (exprBody.startsWith('@')) {
+      exprBody = exprBody.substring(1).trim();
+      if (exprBody.isEmpty) return 0;
+    }
+
+    final eqIdx = _findAssignmentEquals(exprBody);
+    if (eqIdx != -1) {
+      final lhs = exprBody.substring(0, eqIdx).trim();
+      if (_isValidVariableName(lhs)) {
+        exprBody = exprBody.substring(eqIdx + 1).trim();
+        if (exprBody.isEmpty) return 0;
+      }
+    }
+
+    final varMap = <String, _EvalVal>{
+      for (final e in variables.entries) e.key: _EvalVal(e.value),
+    };
+    final constMap = <String, double>{
+      for (final c in userConstants) c.name.toLowerCase(): c.value,
+    };
+    final fnMap = <String, UserFunction>{
+      for (final f in userFunctions) f.name.toLowerCase(): f,
+    };
+
+    // Merge formatted thousands commas (e.g. "1,250") outside function parens.
+    final normalizedExpr = _collapseTopLevelThousandsCommas(exprBody);
+
+    final tokens = _tokenizeMath(
+      normalizedExpr,
+      currentLineNo: 1,
+      lineValues: const [],
+      variables: varMap,
+      settings: settings,
+      userConstMap: constMap,
+      userFnMap: fnMap,
+    );
+
+    int count = 0;
+    for (final tok in tokens) {
+      if (tok.kind == 'num' ||
+          tok.kind == 'hex' ||
+          tok.kind == 'oct' ||
+          tok.kind == 'bin' ||
+          tok.kind == 'ref') {
+        count++;
+      } else if (tok.kind == 'id') {
+        final idLower = tok.text.toLowerCase();
+        if (variables.containsKey(tok.text) ||
+            constMap.containsKey(idLower) ||
+            idLower == 'pi' ||
+            idLower == 'e') {
+          count++;
+        }
+      }
+    }
+    return count;
+  }
+
+  String _collapseTopLevelThousandsCommas(String input) {
+    final sb = StringBuffer();
+    int depth = 0;
+    for (int i = 0; i < input.length; i++) {
+      final ch = input[i];
+      if (ch == '(') depth++;
+      if (ch == ')' && depth > 0) depth--;
+      if (depth == 0 &&
+          ch == ',' &&
+          i > 0 &&
+          i + 3 < input.length &&
+          RegExp(r'\d').hasMatch(input[i - 1]) &&
+          RegExp(r'^\d{3}(?!\d)').hasMatch(input.substring(i + 1))) {
+        continue;
+      }
+      sb.write(ch);
+    }
+    return sb.toString();
+  }
+
   /// Strips `//` comments, `;` suffix comments, and `<memo>:` prefix comments.
   String _stripComments(String line) {
     String s = line;

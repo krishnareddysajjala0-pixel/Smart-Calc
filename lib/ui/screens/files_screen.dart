@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:share_plus/share_plus.dart';
 import '../../models/note_models.dart';
+import '../../services/sound_haptic_service.dart';
 import '../../state/app_controller.dart';
 
 class FilesScreen extends StatefulWidget {
@@ -320,7 +322,44 @@ class _FilesScreenState extends State<FilesScreen>
                         },
                         trailing: PopupMenuButton<String>(
                           onSelected: (act) async {
-                            if (act == 'history') {
+                            if (act == 'whatsapp') {
+                              final formatted = file.content.trim().isNotEmpty
+                                  ? widget.controller.exportSavedFileText(file)
+                                  : file.title;
+                              final audioPaths = file.voiceMemos
+                                  .map((m) => m.filePath)
+                                  .toList();
+                              final status =
+                                  await SoundHapticService.shareFileToWhatsApp(
+                                title: file.title,
+                                text: formatted,
+                                audioPaths: audioPaths,
+                              );
+                              if (status != 'whatsapp') {
+                                if (mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        status == 'not_installed'
+                                            ? 'WhatsApp is not installed — opening share options'
+                                            : 'Could not open WhatsApp directly — opening share options',
+                                      ),
+                                    ),
+                                  );
+                                }
+                                await SharePlus.instance.share(
+                                  ShareParams(
+                                    text: formatted,
+                                    files: audioPaths.isNotEmpty
+                                        ? audioPaths
+                                            .map((p) => XFile(p))
+                                            .toList()
+                                        : null,
+                                    subject: file.title,
+                                  ),
+                                );
+                              }
+                            } else if (act == 'history') {
                               await _showVersionHistory(file);
                             } else if (act == 'rename') {
                               await _renameFileDialog(file);
@@ -329,6 +368,22 @@ class _FilesScreenState extends State<FilesScreen>
                             }
                           },
                           itemBuilder: (_) => const [
+                            PopupMenuItem(
+                              value: 'whatsapp',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.chat_rounded,
+                                      size: 18, color: Color(0xFF25D366)),
+                                  SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Share to WhatsApp',
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                             PopupMenuItem(
                                 value: 'history',
                                 child: Text('Version History')),

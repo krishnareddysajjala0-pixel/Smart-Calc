@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:krishcalc/engine/calc_engine.dart';
+import 'package:krishcalc/engine/currency_converter.dart';
 import 'package:krishcalc/main.dart';
 import 'package:krishcalc/models/app_settings.dart';
 import 'package:krishcalc/models/note_models.dart';
@@ -370,9 +372,11 @@ void main() {
     });
 
     const voiceChannel = MethodChannel('com.krish.calc/voice');
+    const platformChannel = MethodChannel('com.krish.calc/platform');
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     final recordedCalls = <String>[];
+    final waCalls = <Map<dynamic, dynamic>>[];
 
     messenger.setMockMethodCallHandler(voiceChannel, (MethodCall call) async {
       recordedCalls.add(call.method);
@@ -394,11 +398,36 @@ void main() {
       }
       return null;
     });
-    addTearDown(() => messenger.setMockMethodCallHandler(voiceChannel, null));
+    messenger.setMockMethodCallHandler(platformChannel, (MethodCall call) async {
+      if (call.method == 'shareToWhatsApp') {
+        waCalls.add((call.arguments as Map).cast<dynamic, dynamic>());
+        return 'whatsapp';
+      }
+      if (call.method == 'playClickSound') return true;
+      return null;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(voiceChannel, null);
+      messenger.setMockMethodCallHandler(platformChannel, null);
+    });
 
     SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(const KrishCalcApp());
     await tester.pumpAndSettle();
+
+    // Verify Green Save Icon & Live Item Count Badge ('0' initially) after title
+    final badgeText = find.descendant(
+      of: find.byKey(const Key('line_item_count_badge')),
+      matching: find.byType(Text),
+    );
+    expect(tester.widget<Text>(badgeText).data, '0');
+    final saveIcon = tester.widget<Icon>(
+      find.descendant(
+        of: find.byKey(const Key('appbar_save_button')),
+        matching: find.byIcon(Icons.save_rounded),
+      ),
+    );
+    expect(saveIcon.color, const Color(0xFF1B9A3E));
 
     // Mic & Record buttons appear cleanly in the toolbar strip
     final micBtn = find.byKey(const Key('voice_typing_button'));
@@ -412,7 +441,7 @@ void main() {
     expect(recordedCalls, contains('startVoiceTyping'));
     expect(find.textContaining('Listening...'), findsOneWidget);
 
-    // Deliver native speech recognition result
+    // Deliver native speech recognition result -> inserts trailing space & updates item count to '2'
     await messenger.handlePlatformMessage(
       'com.krish.calc/voice',
       const StandardMethodCodec().encodeMethodCall(
@@ -421,7 +450,19 @@ void main() {
       (_) {},
     );
     await tester.pumpAndSettle();
+    final editorTf = tester.widget<TextField>(find.byType(TextField).first);
+    expect(editorTf.controller?.text, '200 + 50 ');
+    expect(editorTf.controller?.selection.baseOffset, '200 + 50 '.length);
     expect(find.text('Total: 250'), findsOneWidget);
+    expect(tester.widget<Text>(badgeText).data, '2');
+
+    // User immediately types another value (+ 25) -> live count increases to '3'
+    await tester.tap(find.descendant(of: find.byType(KeypadPanel), matching: find.text('+')));
+    await tester.tap(find.descendant(of: find.byType(KeypadPanel), matching: find.text('2')));
+    await tester.tap(find.descendant(of: find.byType(KeypadPanel), matching: find.text('5')));
+    await tester.pumpAndSettle();
+    expect(find.text('Total: 275'), findsOneWidget);
+    expect(tester.widget<Text>(badgeText).data, '3');
 
     // Tap Record -> starts audio recording, then tap Save in recording banner
     await tester.tap(recBtn);
@@ -434,6 +475,18 @@ void main() {
     expect(recordedCalls, contains('stopAudioRecording'));
     expect(find.byKey(const Key('voice_memos_strip')), findsOneWidget);
     expect(find.text('Voice 1 • 0:04'), findsOneWidget);
+
+    // Test Share to WhatsApp from Drawer -> Export menu
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Export'));
+    await tester.pumpAndSettle();
+    expect(find.text('Share to WhatsApp'), findsOneWidget);
+    await tester.tap(find.text('Share to WhatsApp'));
+    await tester.pumpAndSettle();
+    expect(waCalls.length, 1);
+    expect(waCalls.first['text'].toString(), contains('Total: 275'));
+    expect((waCalls.first['audioPaths'] as List), ['/tmp/voice_test.m4a']);
 
     // Save note -> indicates voice recording is included, and reopens with both text + audio
     await tester.tap(find.byTooltip('Save / Files'));
@@ -450,22 +503,45 @@ void main() {
     await tester.tap(find.text('SAVE'));
     await tester.pumpAndSettle();
 
-    // Clear with New File -> voice memo strip disappears
+    // Clear with New File -> voice memo strip disappears & count resets to '0'
     await tester.tap(find.byTooltip('New File'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('voice_memos_strip')), findsNothing);
     expect(find.text('Total: 0'), findsOneWidget);
+    expect(tester.widget<Text>(badgeText).data, '0');
 
-    // Open saved file from Files & History -> restores text (250 total) & Voice 1 • 0:04
+    // Open Files & History -> Share to WhatsApp from saved file popup menu, then open file
     await tester.tap(find.byTooltip('Save / Files'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('BROWSE FILES'));
     await tester.pumpAndSettle();
     expect(find.textContaining('1 audio'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.more_vert).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Share to WhatsApp'));
+    await tester.pumpAndSettle();
+    expect(waCalls.length, 2);
+    expect(waCalls.last['title'], 'Voice Budget');
+
     await tester.tap(find.text('Voice Budget'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Total: 250'), findsOneWidget);
+    expect(find.text('Total: 275'), findsOneWidget);
     expect(find.text('Voice 1 • 0:04'), findsOneWidget);
+    expect(tester.widget<Text>(badgeText).data, '3');
+  });
+
+  test('CalcEngine counts single-line item values accurately while typing', () {
+    final engine = CalcEngine(CurrencyConverterEngine());
+    const s = AppSettings();
+    expect(engine.countLineItemValues('', settings: s), 0);
+    expect(engine.countLineItemValues('50', settings: s), 1);
+    expect(engine.countLineItemValues('50 + ', settings: s), 1);
+    expect(engine.countLineItemValues('50 + 25 + 15', settings: s), 3);
+    expect(
+        engine.countLineItemValues('Rent 1,250 + Food 350 // ignore 99',
+            settings: s),
+        2);
+    expect(engine.countLineItemValues('Subtotal', settings: s), 0);
   });
 }

@@ -674,6 +674,41 @@ class AppController extends ChangeNotifier {
     return sb.toString();
   }
 
+  int countLineItemValuesForLine(int lineIndex) {
+    final lines = _currentText.split('\n');
+    if (lineIndex < 0 || lineIndex >= lines.length) return 0;
+    return calcEngine.countLineItemValues(
+      lines[lineIndex],
+      settings: _settings,
+      variables: _evalResult.variables,
+      userConstants: _userConstants,
+      userFunctions: _userFunctions,
+    );
+  }
+
+  String exportSavedFileText(SavedNoteFile file, {bool includeResults = true}) {
+    if (!includeResults) return file.content;
+    final res = calcEngine.evaluateSheet(
+      text: file.content,
+      settings: _settings,
+      userConstants: _userConstants,
+      userFunctions: _userFunctions,
+    );
+    final sb = StringBuffer();
+    sb.writeln(file.title);
+    sb.writeln('===================');
+    for (final line in res.lines) {
+      if (line.hasNumericResult) {
+        sb.writeln('${line.rawLine}   = ${line.formattedResult}');
+      } else {
+        sb.writeln(line.rawLine);
+      }
+    }
+    sb.writeln('-------------------');
+    sb.writeln('Total: ${res.formattedTotal}');
+    return sb.toString();
+  }
+
   String exportSettingsJson() {
     return const JsonEncoder.withIndent('  ').convert({
       'type': 'krishcalc_settings',
