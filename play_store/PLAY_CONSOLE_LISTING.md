@@ -60,3 +60,16 @@ Output path when run on an unrestricted build host / CI runner:
 - **Foreground Service (`FOREGROUND_SERVICE_SPECIAL_USE`) Declaration:**
   - Category / Use case: Floating utility overlay widget (`SYSTEM_ALERT_WINDOW`) started only when the user enables "Floating widget" in Settings/Drawer to perform quick calculations over other apps, with a clear ongoing notification and close button.
   - Include a short screen recording showing toggling Floating Widget on/off if requested in Play Console App Content.
+
+---
+
+## 6. Release Notes (`v1.2.0`, `versionCode = 3`) — Ready to Paste (≤ 500 chars)
+```xml
+<en-US>
+• New Smart Calc app icon with dark sapphire sheet & bold = badge.
+• Updated keypad: cursor arrows at top-right, Backspace & Enter at bottom-right.
+• Multilingual Voice Typing: spoken numbers & native digits in any language convert automatically to calculator digits, with trailing space.
+• Live item count badge next to title & green Save icon.
+• Voice memo audio recording/playback + direct WhatsApp sharing.
+</en-US>
+```

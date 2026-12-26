@@ -374,7 +374,7 @@ class MainActivity : FlutterFragmentActivity() {
         return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
             val langTag = if (!localeId.isNullOrBlank()) localeId else Locale.getDefault().toLanguageTag()
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, langTag)
@@ -476,11 +476,17 @@ class MainActivity : FlutterFragmentActivity() {
                 override fun onResults(results: Bundle?) {
                     isListeningSpeech = false
                     val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    val spoken = list?.firstOrNull()?.trim().orEmpty()
+                        ?.map { it.trim() }
+                        ?.filter { it.isNotEmpty() }
+                        ?: emptyList()
+                    val spoken = list.firstOrNull().orEmpty()
                     cleanupSpeechRecognizer()
                     if (spoken.isNotEmpty()) {
                         hasSpeechPartialOrFinal = true
-                        voiceChannel?.invokeMethod("onVoiceTypingResult", mapOf("text" to spoken))
+                        voiceChannel?.invokeMethod(
+                            "onVoiceTypingResult",
+                            mapOf("text" to spoken, "candidates" to list),
+                        )
                     } else {
                         voiceChannel?.invokeMethod(
                             "onVoiceTypingError",
@@ -524,9 +530,15 @@ class MainActivity : FlutterFragmentActivity() {
             isListeningSpeech = false
             if (resultCode == Activity.RESULT_OK && data != null) {
                 val list = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-                val spoken = list?.firstOrNull()?.trim().orEmpty()
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    ?: emptyList()
+                val spoken = list.firstOrNull().orEmpty()
                 if (spoken.isNotEmpty()) {
-                    voiceChannel?.invokeMethod("onVoiceTypingResult", mapOf("text" to spoken))
+                    voiceChannel?.invokeMethod(
+                        "onVoiceTypingResult",
+                        mapOf("text" to spoken, "candidates" to list),
+                    )
                 }
             }
             voiceChannel?.invokeMethod("onVoiceTypingState", mapOf("state" to "done"))

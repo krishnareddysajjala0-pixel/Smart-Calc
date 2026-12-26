@@ -7,6 +7,7 @@ import 'package:krishcalc/main.dart';
 import 'package:krishcalc/models/app_settings.dart';
 import 'package:krishcalc/models/note_models.dart';
 import 'package:krishcalc/models/theme_presets.dart';
+import 'package:krishcalc/services/voice_number_normalizer.dart';
 import 'package:krishcalc/services/voice_service.dart';
 import 'package:krishcalc/state/app_controller.dart';
 import 'package:krishcalc/ui/widgets/keypad_panel.dart';
@@ -543,5 +544,212 @@ void main() {
             settings: s),
         2);
     expect(engine.countLineItemValues('Subtotal', settings: s), 0);
+  });
+
+  testWidgets('Numeric keypad has arrow keys on top row and delete/enter on bottom row',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const KrishCalcApp());
+    await tester.pumpAndSettle();
+
+    final leftArrowY = tester.getCenter(find.byIcon(Icons.arrow_back)).dy;
+    final rightArrowY = tester.getCenter(find.byIcon(Icons.arrow_forward)).dy;
+    final backspaceY =
+        tester.getCenter(find.byIcon(Icons.backspace_outlined)).dy;
+    final enterY = tester.getCenter(find.byIcon(Icons.keyboard_return)).dy;
+    final sevenY = tester.getCenter(find.text('7')).dy;
+    final zeroY = tester
+        .getCenter(find.descendant(
+            of: find.byType(KeypadPanel), matching: find.text('0')))
+        .dy;
+
+    expect((leftArrowY - sevenY).abs(), lessThan(4.0));
+    expect((rightArrowY - sevenY).abs(), lessThan(4.0));
+    expect((backspaceY - zeroY).abs(), lessThan(4.0));
+    expect((enterY - zeroY).abs(), lessThan(4.0));
+    expect(leftArrowY, lessThan(backspaceY));
+    expect(rightArrowY, lessThan(enterY));
+  });
+
+  test('VoiceNumberNormalizer & VoiceMathFormatter convert numbers across languages to digits', () {
+    // English spoken numbers, compounds, decimals, scales, percentages & shorthands
+    expect(VoiceMathFormatter.formatSpeechToNoteText('twenty five'), '25');
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('one hundred and twenty five'),
+      '125',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('two thousand five hundred plus ten per cent'),
+      '2500 + 10%',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('three point one four'),
+      '3.14',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('one two three'),
+      '123',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('two fifty'),
+      '250',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('2.5 lakh'),
+      '250000',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('five thousand 250'),
+      '5250',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('milk one hundred and bread fifty'),
+      'milk 100 and bread 50',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('buy a coffee and tea for two'),
+      'buy a coffee and tea for 2',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('rent due five hundred'),
+      'rent due 500',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('pay once twenty five cents'),
+      'pay once 25 cents',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('deux cents'),
+      '200',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('ciento once'),
+      '111',
+    );
+
+    // Unicode native-script digits (Telugu, Devanagari, Tamil, Bengali, Arabic-Indic)
+    expect(VoiceMathFormatter.formatSpeechToNoteText('౧౨౩ + ౪౫'), '123 + 45');
+    expect(VoiceMathFormatter.formatSpeechToNoteText('१२३४'), '1234');
+    expect(VoiceMathFormatter.formatSpeechToNoteText('௧௨௩'), '123');
+    expect(VoiceMathFormatter.formatSpeechToNoteText('১২৩'), '123');
+    expect(VoiceMathFormatter.formatSpeechToNoteText('١٢٣.٤٥'), '123.45');
+
+    // Telugu
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('నూట ఇరవై అయిదు'),
+      '125',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('రెండు వేల ఐదు వందల యాభై'),
+      '2550',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('పాలు యాభై రూపాయలు'),
+      'పాలు 50 రూపాయలు',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('సున్నా పాయింట్ ఏడు ఐదు'),
+      '0.75',
+    );
+
+    // Hindi / Marathi
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('दो सौ पच्चीस'),
+      '225',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('पांच हज़ार दो सौ पचास'),
+      '5250',
+    );
+
+    // Tamil, Kannada, Malayalam, Bengali, Gujarati
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('இருநூற்று ஐம்பது'),
+      '250',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('ಇನ್ನೂರ ಐವತ್ತು'),
+      '250',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('ഇരുന്നൂറ്റി അമ്പത്'),
+      '250',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('একশ পঁচিশ'),
+      '125',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('સો પચાસ'),
+      '150',
+    );
+
+    // Spanish, French, German, Arabic & CJK
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('treinta y cinco'),
+      '35',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('vingt et un'),
+      '21',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('soixante et onze'),
+      '71',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('quatre-vingt-cinq'),
+      '85',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('fünfundzwanzig'),
+      '25',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('zweihundert'),
+      '200',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('خمسة و عشرون'),
+      '25',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('خمسة وعشرون'),
+      '25',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('مائة و خمسة و عشرون'),
+      '125',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('二百五十'),
+      '250',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('一万二千'),
+      '12000',
+    );
+
+    // ASR n-best candidate selection fallback for any other world language
+    expect(
+      VoiceNumberNormalizer.selectBestCandidate(['이십오', '25']),
+      '25',
+    );
+    expect(
+      VoiceNumberNormalizer.selectBestCandidate(['dwadzieścia pięć', '25']),
+      '25',
+    );
+    // Avoid overriding ambiguous English prose homophones
+    expect(
+      VoiceNumberNormalizer.selectBestCandidate(['for', '4']),
+      'for',
+    );
   });
 }

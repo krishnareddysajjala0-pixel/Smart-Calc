@@ -1097,13 +1097,13 @@ class _KeypadPanelState extends State<KeypadPanel> {
           sub2: KeypadActionCatalog.aShr),
       const KeypadCell(main: KeypadActionCatalog.aOr),
       const KeypadCell(
-          main: KeypadActionCatalog.aBackspace,
-          sub1: KeypadActionCatalog.aClearAll,
-          sub2: KeypadActionCatalog.aClearLine),
+          main: KeypadActionCatalog.aMoveLeft,
+          sub1: KeypadActionCatalog.aLineStart,
+          sub2: KeypadActionCatalog.aSelStart),
       const KeypadCell(
-          main: KeypadActionCatalog.aEnter,
-          sub1: KeypadActionCatalog.aLineRef,
-          sub2: KeypadActionCatalog.aEq),
+          main: KeypadActionCatalog.aMoveRight,
+          sub1: KeypadActionCatalog.aLineEnd,
+          sub2: KeypadActionCatalog.aSelEnd),
       // Row 2
       const KeypadCell(
           main: KeypadActionCatalog.a4, sub1: KeypadActionCatalog.aHexD),
@@ -1178,13 +1178,13 @@ class _KeypadPanelState extends State<KeypadPanel> {
           main: KeypadActionCatalog.aSpace,
           sub1: KeypadActionCatalog.aLineRef),
       const KeypadCell(
-          main: KeypadActionCatalog.aMoveLeft,
-          sub1: KeypadActionCatalog.aLineStart,
-          sub2: KeypadActionCatalog.aSelStart),
+          main: KeypadActionCatalog.aBackspace,
+          sub1: KeypadActionCatalog.aClearAll,
+          sub2: KeypadActionCatalog.aClearLine),
       const KeypadCell(
-          main: KeypadActionCatalog.aMoveRight,
-          sub1: KeypadActionCatalog.aLineEnd,
-          sub2: KeypadActionCatalog.aSelEnd),
+          main: KeypadActionCatalog.aEnter,
+          sub1: KeypadActionCatalog.aLineRef,
+          sub2: KeypadActionCatalog.aEq),
     ];
     return _buildGridKeypad(
       cells: cells,

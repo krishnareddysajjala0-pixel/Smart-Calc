@@ -2,12 +2,25 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import '../models/note_models.dart';
+import 'voice_number_normalizer.dart';
 
 /// Formats spoken phrases into clean notepad calculator text & expressions.
 class VoiceMathFormatter {
+  static String selectBestSpeechTranscript(
+    List<String> candidates, {
+    String fallbackRaw = '',
+  }) {
+    if (candidates.isEmpty) return fallbackRaw;
+    return VoiceNumberNormalizer.selectBestCandidate(candidates);
+  }
+
   static String formatSpeechToNoteText(String raw) {
     var text = raw.trim();
     if (text.isEmpty) return '';
+
+    // Normalize native Unicode script digits and spoken number words in any
+    // language before applying symbol/percent rewrites.
+    text = VoiceNumberNormalizer.normalize(text);
 
     // Line breaks
     text = text.replaceAll(
@@ -155,16 +168,27 @@ class VoiceService extends ChangeNotifier {
         notifyListeners();
         break;
       case 'onVoiceTypingPartial':
-        _partialText = args['text'] as String? ?? '';
+        final rawPartial = args['text'] as String? ?? '';
+        _partialText = VoiceMathFormatter.formatSpeechToNoteText(rawPartial);
         notifyListeners();
         break;
       case 'onVoiceTypingResult':
         final raw = args['text'] as String? ?? '';
+        final rawCandidates = (args['candidates'] as List?)
+                ?.whereType<String>()
+                .toList() ??
+            const <String>[];
+        final chosenRaw = rawCandidates.isNotEmpty
+            ? VoiceMathFormatter.selectBestSpeechTranscript(
+                rawCandidates,
+                fallbackRaw: raw,
+              )
+            : raw;
         _isListening = false;
         _listeningStage = 'idle';
         _partialText = '';
         notifyListeners();
-        final formatted = VoiceMathFormatter.formatSpeechToNoteText(raw);
+        final formatted = VoiceMathFormatter.formatSpeechToNoteText(chosenRaw);
         if (formatted.isNotEmpty) {
           _onFinalTranscript?.call(formatted);
         }
