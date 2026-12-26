@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
@@ -9,7 +10,6 @@ import '../../models/note_models.dart';
 import '../../models/theme_presets.dart';
 import '../../services/floating_service.dart';
 import '../../services/sound_haptic_service.dart';
-import '../../services/voice_service.dart';
 import '../../state/app_controller.dart';
 import 'widgets/floating_overlay_card.dart';
 import 'widgets/keypad_panel.dart';
@@ -428,7 +428,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       text: noteText,
       audioPaths: audioPaths,
     );
-    if (status == 'whatsapp') return;
+    if (status == 'whatsapp' || status == 'cancelled') return;
 
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -757,6 +757,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 },
               ),
               if (widget.controller.currentText.trim().isNotEmpty) ...[
+                if (kIsWeb)
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.download_rounded),
+                    title: const Text('Download as .txt File'),
+                    onTap: () {
+                      Navigator.of(ctx).pop();
+                      final title =
+                          widget.controller.currentFile?.title ?? 'Smart_Calc_Note';
+                      final content = widget.controller
+                          .exportNoteText(includeResults: true);
+                      SoundHapticService.downloadTextFile('$title.txt', content);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('Downloaded $title.txt')),
+                      );
+                    },
+                  ),
                 ListTile(
                   dense: true,
                   leading: const Icon(Icons.share),
@@ -893,7 +910,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final saveIconColor =
         theme.isDark ? const Color(0xFF30D158) : const Color(0xFF1B9A3E);
 
-    return Scaffold(
+    final screenW = MediaQuery.sizeOf(context).width;
+    final useCenteredWebFrame = screenW > 1060;
+
+    final scaffold = Scaffold(
       key: _scaffoldKey,
       backgroundColor: Color(theme.frameColor),
       appBar: settings.showActionBar
@@ -1082,6 +1102,44 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ),
       ),
     );
+
+    if (useCenteredWebFrame) {
+      return Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: theme.isDark
+                ? const [Color(0xFF0B1020), Color(0xFF141C34)]
+                : const [Color(0xFFE7ECF5), Color(0xFFF3F6FB)],
+          ),
+        ),
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1000, maxHeight: 920),
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(
+                color: Color(theme.buttonBorder).withAlpha(180),
+                width: 1.0,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withAlpha(theme.isDark ? 120 : 32),
+                  blurRadius: 36,
+                  offset: const Offset(0, 14),
+                ),
+              ],
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: scaffold,
+          ),
+        ),
+      );
+    }
+    return scaffold;
   }
 
   Widget _buildWorkspaceArea(
@@ -1247,7 +1305,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 controller: _editorCtrl,
                                 focusNode: _editorFocus,
                                 maxLines: null,
-                                keyboardType: _isTextKeyboardMode
+                                keyboardType: (_isTextKeyboardMode ||
+                                        (kIsWeb &&
+                                            defaultTargetPlatform !=
+                                                TargetPlatform.android &&
+                                            defaultTargetPlatform !=
+                                                TargetPlatform.iOS))
                                     ? TextInputType.multiline
                                     : TextInputType.none,
                                 textInputAction: TextInputAction.newline,

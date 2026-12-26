@@ -752,4 +752,24 @@ void main() {
       'for',
     );
   });
+
+  testWidgets('Wide desktop/web layout frames Smart Calc cleanly at 1280x800 without overflow',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const KrishCalcApp());
+    await tester.pumpAndSettle();
+
+    expect(find.text('Smart Calc'), findsOneWidget);
+    expect(find.byKey(const Key('line_item_count_badge')), findsOneWidget);
+    expect(find.text('Total: 0'), findsOneWidget);
+    final scaffoldRect = tester.getRect(find.byType(Scaffold).first);
+    expect(scaffoldRect.width, lessThanOrEqualTo(1002.0));
+  });
 }

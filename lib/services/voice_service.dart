@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import '../models/note_models.dart';
 import 'voice_number_normalizer.dart';
+import 'web_capabilities.dart';
 
 /// Formats spoken phrases into clean notepad calculator text & expressions.
 class VoiceMathFormatter {
@@ -228,10 +229,77 @@ class VoiceService extends ChangeNotifier {
     _onFinalTranscript = onFinalText;
     _onVoiceTypingError = onError;
 
+    if (kIsWeb) {
+      if (_isRecording) {
+        return const VoiceOperationResult.failure(
+          'busy_recording',
+          'Stop audio recording before starting voice typing.',
+        );
+      }
+      if (!WebCapabilities.isSpeechSupported()) {
+        return const VoiceOperationResult.failure(
+          'unsupported',
+          'Voice typing in the browser requires Chrome, Edge, or Safari.',
+        );
+      }
+      _isListening = true;
+      _listeningStage = 'starting';
+      _partialText = '';
+      notifyListeners();
+      final started = WebCapabilities.startSpeech(
+        localeId: localeId,
+        onState: (st) {
+          if (st == 'done' || st == 'idle') {
+            _isListening = false;
+            _listeningStage = 'idle';
+            _partialText = '';
+          } else {
+            _isListening = true;
+            _listeningStage = st;
+          }
+          notifyListeners();
+        },
+        onPartial: (rawPartial) {
+          _partialText = VoiceMathFormatter.formatSpeechToNoteText(rawPartial);
+          notifyListeners();
+        },
+        onResult: (candidates) {
+          _isListening = false;
+          _listeningStage = 'idle';
+          _partialText = '';
+          notifyListeners();
+          final chosen = candidates.isNotEmpty
+              ? VoiceMathFormatter.selectBestSpeechTranscript(candidates)
+              : '';
+          final formatted = VoiceMathFormatter.formatSpeechToNoteText(chosen);
+          if (formatted.isNotEmpty) {
+            _onFinalTranscript?.call(formatted);
+          }
+        },
+        onError: (code, msg) {
+          _isListening = false;
+          _listeningStage = 'idle';
+          _partialText = '';
+          notifyListeners();
+          _onVoiceTypingError?.call(code, msg);
+        },
+      );
+      if (!started) {
+        _isListening = false;
+        _listeningStage = 'idle';
+        notifyListeners();
+        return const VoiceOperationResult.failure(
+          'speech_error',
+          'Unable to start browser voice typing.',
+        );
+      }
+      return const VoiceOperationResult.success();
+    }
+
     if (!_supportsNativeVoice) {
       return const VoiceOperationResult.failure(
         'unsupported',
-        'Voice typing is supported on Android devices.',
+        'Voice typing is supported on Android devices and modern browsers.',
       );
     }
 
@@ -244,7 +312,7 @@ class VoiceService extends ChangeNotifier {
 
     try {
       await _channel.invokeMethod('startVoiceTyping', {
-        if (localeId != null) 'localeId': localeId,
+        'localeId': ?localeId,
       });
       _isListening = true;
       _listeningStage = 'starting';
@@ -268,6 +336,13 @@ class VoiceService extends ChangeNotifier {
   }
 
   Future<void> stopVoiceTyping() async {
+    if (kIsWeb) {
+      WebCapabilities.stopSpeech();
+      _isListening = false;
+      _listeningStage = 'idle';
+      notifyListeners();
+      return;
+    }
     try {
       await _channel.invokeMethod('stopVoiceTyping');
     } catch (_) {
@@ -282,16 +357,50 @@ class VoiceService extends ChangeNotifier {
     _listeningStage = 'idle';
     _partialText = '';
     notifyListeners();
+    if (kIsWeb) {
+      WebCapabilities.cancelSpeech();
+      return;
+    }
     try {
       await _channel.invokeMethod('cancelVoiceTyping');
     } catch (_) {}
   }
 
   Future<VoiceOperationResult> startAudioRecording() async {
+    if (kIsWeb) {
+      if (_isListening) await cancelVoiceTyping();
+      if (_isPlaying) await stopPlayback();
+      if (!WebCapabilities.isAudioRecordingSupported()) {
+        return const VoiceOperationResult.failure(
+          'unsupported',
+          'Microphone recording is not supported in this browser.',
+        );
+      }
+      final res = await WebCapabilities.startRecording();
+      if (res['ok'] == true) {
+        _isRecording = true;
+        _recordingElapsed = Duration.zero;
+        _recordingStartedAt = DateTime.now();
+        _recordingTimer?.cancel();
+        _recordingTimer =
+            Timer.periodic(const Duration(milliseconds: 250), (_) {
+          if (!_isRecording || _recordingStartedAt == null) return;
+          _recordingElapsed = DateTime.now().difference(_recordingStartedAt!);
+          notifyListeners();
+        });
+        notifyListeners();
+        return const VoiceOperationResult.success();
+      }
+      return VoiceOperationResult.failure(
+        res['code'] as String? ?? 'recorder_error',
+        res['message'] as String? ?? 'Unable to record audio.',
+      );
+    }
+
     if (!_supportsNativeVoice) {
       return const VoiceOperationResult.failure(
         'unsupported',
-        'Audio recording is supported on Android devices.',
+        'Audio recording is supported on Android devices and modern browsers.',
       );
     }
     if (_isListening) {
@@ -338,6 +447,30 @@ class VoiceService extends ChangeNotifier {
     _recordingElapsed = Duration.zero;
     notifyListeners();
 
+    if (kIsWeb) {
+      final res = await WebCapabilities.stopRecording();
+      if (res['ok'] != true || (res['filePath'] as String? ?? '').isEmpty) {
+        return (
+          memo: null,
+          result: VoiceOperationResult.failure(
+            res['code'] as String? ?? 'recorder_empty',
+            res['message'] as String? ?? 'No audio was recorded.',
+          ),
+        );
+      }
+      final now = DateTime.now();
+      final durationMs =
+          (res['durationMs'] as num?)?.toInt() ?? fallbackDuration;
+      final memo = VoiceMemoAttachment(
+        id: now.microsecondsSinceEpoch.toString(),
+        filePath: res['filePath'] as String,
+        title: 'Voice $nextIndex',
+        durationMs: durationMs,
+        createdAt: now,
+      );
+      return (memo: memo, result: const VoiceOperationResult.success());
+    }
+
     try {
       final res = (await _channel.invokeMethod<Map<dynamic, dynamic>>(
               'stopAudioRecording'))
@@ -381,22 +514,63 @@ class VoiceService extends ChangeNotifier {
     _isRecording = false;
     _recordingElapsed = Duration.zero;
     notifyListeners();
+    if (kIsWeb) {
+      WebCapabilities.cancelRecording();
+      return;
+    }
     try {
       await _channel.invokeMethod('cancelAudioRecording');
     } catch (_) {}
   }
 
   Future<VoiceOperationResult> togglePlayback(VoiceMemoAttachment memo) async {
-    if (!_supportsNativeVoice) {
-      return const VoiceOperationResult.failure(
-        'unsupported',
-        'Audio playback is supported on Android devices.',
-      );
-    }
-
     if (_isPlaying && _playingFilePath == memo.filePath) {
       await stopPlayback();
       return const VoiceOperationResult.success();
+    }
+
+    if (kIsWeb) {
+      final ok = WebCapabilities.playAudio(
+        memo.filePath,
+        onPosition: (posMs, durMs) {
+          _playingFilePath = memo.filePath;
+          _playbackPositionMs = posMs;
+          _playbackDurationMs = durMs > 0 ? durMs : memo.durationMs;
+          _isPlaying = true;
+          notifyListeners();
+        },
+        onEnded: () {
+          _isPlaying = false;
+          _playingFilePath = null;
+          _playbackPositionMs = 0;
+          _playbackDurationMs = 0;
+          notifyListeners();
+        },
+        onError: (_) {
+          _isPlaying = false;
+          _playingFilePath = null;
+          notifyListeners();
+        },
+      );
+      if (!ok) {
+        return const VoiceOperationResult.failure(
+          'playback_error',
+          'Unable to play voice recording in browser.',
+        );
+      }
+      _playingFilePath = memo.filePath;
+      _isPlaying = true;
+      _playbackPositionMs = 0;
+      _playbackDurationMs = memo.durationMs;
+      notifyListeners();
+      return const VoiceOperationResult.success();
+    }
+
+    if (!_supportsNativeVoice) {
+      return const VoiceOperationResult.failure(
+        'unsupported',
+        'Audio playback is supported on Android devices and browsers.',
+      );
     }
 
     try {
@@ -434,6 +608,10 @@ class VoiceService extends ChangeNotifier {
     _playbackPositionMs = 0;
     _playbackDurationMs = 0;
     notifyListeners();
+    if (kIsWeb) {
+      WebCapabilities.stopAudio();
+      return;
+    }
     try {
       await _channel.invokeMethod('stopAudioPlayback');
     } catch (_) {}
@@ -444,6 +622,7 @@ class VoiceService extends ChangeNotifier {
     if (_playingFilePath == filePath) {
       await stopPlayback();
     }
+    if (kIsWeb) return;
     try {
       await _channel.invokeMethod('deleteAudioFile', {'filePath': filePath});
     } catch (_) {}

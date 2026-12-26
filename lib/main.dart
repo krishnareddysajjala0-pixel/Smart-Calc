@@ -67,7 +67,17 @@ class _KrishCalcAppState extends State<KrishCalcApp> {
       ),
       home: !_controller.isLoaded
           ? const Scaffold(
-              body: Center(child: CircularProgressIndicator()),
+              backgroundColor: Color(0xFF0E1428),
+              body: Center(
+                child: SizedBox(
+                  width: 32,
+                  height: 32,
+                  child: CircularProgressIndicator(
+                    color: Color(0xFFFF9F0A),
+                    strokeWidth: 3,
+                  ),
+                ),
+              ),
             )
           : (_controller.isLocked
               ? PasscodeScreen(controller: _controller)

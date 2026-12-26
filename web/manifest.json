@@ -1,12 +1,13 @@
 {
     "name": "Smart Calc",
     "short_name": "Smart Calc",
-    "start_url": ".",
+    "start_url": "/",
+    "scope": "/",
     "display": "standalone",
-    "background_color": "#1A237E",
-    "theme_color": "#283593",
-    "description": "Smart Calc - Real-time notepad math calculator.",
-    "orientation": "portrait-primary",
+    "background_color": "#0F1526",
+    "theme_color": "#141D38",
+    "description": "Smart Calc - Real-time notepad math calculator with live totals, variables, unit & currency conversions, custom keypads, and voice typing.",
+    "orientation": "any",
     "prefer_related_applications": false,
     "icons": [
         {

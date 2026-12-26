@@ -1247,7 +1247,6 @@ class _KeypadPanelState extends State<KeypadPanel> {
         : units.first;
 
     final inputVal = double.tryParse(_unitInputCtrl.text.trim()) ?? 0.0;
-    final isDark = theme.isDark;
     final cardBg = Color(theme.editorBg);
     final textColor = Color(theme.editorText);
 
