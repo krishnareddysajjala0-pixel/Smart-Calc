@@ -1,6 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "smart-calc",
+  "account_id": "2794b112eb240d9a2aeebc3a5903d54c",
   "main": "cloudflare/worker.js",
   "compatibility_date": "2026-12-26",
   "workers_dev": true,
