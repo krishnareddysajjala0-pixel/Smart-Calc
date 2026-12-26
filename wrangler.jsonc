@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "smart-calc",
-  "account_id": "2794b112eb240d9a2aeebc3a5903d54c",
+  "name": "app",
+  "account_id": "3ab54bfa7f5d0540d1d553364f6560da",
   "main": "cloudflare/worker.js",
   "compatibility_date": "2026-12-26",
   "workers_dev": true,
@@ -9,7 +9,8 @@
     "directory": "./web_dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "html_handling": "auto-trailing-slash"
+    "html_handling": "auto-trailing-slash",
+    "run_worker_first": ["/api/*"]
   },
   "observability": {
     "enabled": true,
