@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base href="/">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="description" content="Smart Calc — Real-time notepad math calculator with live totals, variables, 156+ currencies, unit conversions, and multilingual voice typing.">
+  <meta name="theme-color" content="#0F1526">
+
+  <!-- Open Graph / Social Sharing -->
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Smart Calc — Notepad Calculator">
+  <meta property="og:description" content="Type notes and math naturally together with live totals, variables, unit & currency conversions, custom keypads, and voice typing.">
+  <meta property="og:image" content="icons/Icon-512.png">
+
+  <!-- iOS PWA meta tags & icons -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Smart Calc">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png">
+
+  <title>Smart Calc — Notepad Calculator</title>
+  <link rel="manifest" href="manifest.json">
+
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      min-height: 100vh;
+      overflow: hidden;
+      background: radial-gradient(circle at 25% 20%, #192952 0%, #0E1326 55%, #090C18 100%);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior: none;
+    }
+
+    #sc-splash {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at 30% 25%, #1A2B58 0%, #0E1428 58%, #090C18 100%);
+      color: #F4F7FF;
+      transition: opacity 0.28s ease-out;
+    }
+
+    #sc-splash.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .sc-logo-ring {
+      width: 96px;
+      height: 96px;
+      border-radius: 26px;
+      padding: 3px;
+      background: linear-gradient(135deg, #F6D365 0%, #2EC5FF 50%, #A855F7 100%);
+      box-shadow: 0 18px 42px rgba(255, 138, 0, 0.24), 0 0 28px rgba(46, 197, 255, 0.22);
+      animation: scFloat 2.2s ease-in-out infinite;
+    }
+
+    .sc-logo-inner {
+      width: 100%;
+      height: 100%;
+      border-radius: 23px;
+      background: linear-gradient(145deg, #FFB340 0%, #FF7700 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 50px;
+      font-weight: 800;
+      color: #FFFFFF;
+      text-shadow: 0 2px 8px rgba(130, 42, 0, 0.45);
+    }
+
+    .sc-title {
+      margin-top: 20px;
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.4px;
+    }
+
+    .sc-sub {
+      margin-top: 6px;
+      font-size: 13.5px;
+      color: #A6B8DC;
+    }
+
+    .sc-bar {
+      margin-top: 22px;
+      width: 160px;
+      height: 3px;
+      border-radius: 3px;
+      background: rgba(255, 255, 255, 0.12);
+      overflow: hidden;
+    }
+
+    .sc-bar::after {
+      content: "";
+      display: block;
+      width: 45%;
+      height: 100%;
+      border-radius: 3px;
+      background: linear-gradient(90deg, #FF9F0A, #2EC5FF);
+      animation: scSlide 1.15s ease-in-out infinite;
+    }
+
+    @keyframes scFloat {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-4px); }
+    }
+
+    @keyframes scSlide {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(260%); }
+    }
+  </style>
+
+  <script>
+    window.SmartCalcWeb = (function () {
+      let audioCtx = null;
+      let recognition = null;
+      let mediaRecorder = null;
+      let mediaStream = null;
+      let audioChunks = [];
+      let recStartTime = 0;
+      let activePlayer = null;
+      let playbackTimer = null;
+
+      function ensureAudioCtx() {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return null;
+        if (!audioCtx) audioCtx = new Ctx();
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+        return audioCtx;
+      }
+
+      function playClick() {
+        try {
+          const ctx = ensureAudioCtx();
+          if (!ctx) return;
+          const now = ctx.currentTime;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(1450, now);
+          osc.frequency.exponentialRampToValueAtTime(520, now + 0.01);
+          gain.gain.setValueAtTime(0.08, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.012);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.013);
+        } catch (_) {}
+      }
+
+      function openUrl(url) {
+        try {
+          window.open(url, '_blank', 'noopener,noreferrer');
+          return true;
+        } catch (_) {
+          return false;
+        }
+      }
+
+      function downloadText(filename, text) {
+        try {
+          const safeName = (filename || 'smart_calc_note.txt')
+            .replace(/[^a-zA-Z0-9._-]+/g, '_');
+          const blob = new Blob([text || ''], { type: 'text/plain;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = safeName;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(() => URL.revokeObjectURL(url), 1500);
+          return true;
+        } catch (_) {
+          return false;
+        }
+      }
+
+      async function shareToWhatsApp(title, text) {
+        const cleanTitle = (title || 'Smart Calc Note').trim();
+        const body = text || '';
+        const combined = cleanTitle ? (cleanTitle + '\n\n' + body).trim() : body;
+        if (navigator.share) {
+          try {
+            await navigator.share({ title: cleanTitle, text: body });
+            return 'whatsapp';
+          } catch (e) {
+            if (e && e.name === 'AbortError') return 'cancelled';
+          }
+        }
+        try {
+          const encoded = encodeURIComponent(combined);
+          window.open('https://wa.me/?text=' + encoded, '_blank', 'noopener,noreferrer');
+          return 'whatsapp';
+        } catch (_) {
+          return 'error';
+        }
+      }
+
+      function isSpeechSupported() {
+        return Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+      }
+
+      function startSpeech(localeId, onState, onPartial, onResult, onError) {
+        const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SR) {
+          onError('unavailable', 'Voice typing requires Chrome, Edge, or Safari.');
+          return false;
+        }
+        try {
+          if (recognition) {
+            try { recognition.abort(); } catch (_) {}
+          }
+          const rec = new SR();
+          recognition = rec;
+          rec.continuous = false;
+          rec.interimResults = true;
+          rec.maxAlternatives = 5;
+          rec.lang = localeId || navigator.language || 'en-US';
+
+          let emittedFinal = false;
+
+          rec.onstart = () => onState('ready');
+          rec.onspeechstart = () => onState('speaking');
+          rec.onspeechend = () => onState('processing');
+          rec.onresult = (ev) => {
+            let finalCands = [];
+            let interim = '';
+            for (let i = ev.resultIndex; i < ev.results.length; i++) {
+              const res = ev.results[i];
+              if (res.isFinal) {
+                for (let j = 0; j < res.length; j++) {
+                  const t = (res[j].transcript || '').trim();
+                  if (t) finalCands.push(t);
+                }
+              } else {
+                interim += (res[0]?.transcript || '');
+              }
+            }
+            if (interim.trim()) {
+              onPartial(interim.trim());
+            }
+            if (finalCands.length > 0 && !emittedFinal) {
+              emittedFinal = true;
+              onResult(JSON.stringify(finalCands));
+              onState('done');
+            }
+          };
+          rec.onerror = (ev) => {
+            const err = ev && ev.error ? ev.error : 'speech_error';
+            const code = (err === 'not-allowed' || err === 'service-not-allowed')
+              ? 'permission_denied'
+              : err;
+            const msg = code === 'permission_denied'
+              ? 'Allow microphone access in your browser address bar for voice typing.'
+              : (err === 'no-speech'
+                  ? 'No speech detected. Please speak clearly and try again.'
+                  : 'Browser voice typing error: ' + err);
+            recognition = null;
+            onError(code, msg);
+            onState('done');
+          };
+          rec.onend = () => {
+            recognition = null;
+            onState('done');
+          };
+          rec.start();
+          return true;
+        } catch (e) {
+          onError('speech_error', String(e && e.message ? e.message : e));
+          return false;
+        }
+      }
+
+      function stopSpeech() {
+        try { if (recognition) recognition.stop(); } catch (_) {}
+      }
+
+      function cancelSpeech() {
+        try { if (recognition) recognition.abort(); } catch (_) {}
+        recognition = null;
+      }
+
+      function isAudioRecordingSupported() {
+        return Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+      }
+
+      async function startRecording() {
+        if (!isAudioRecordingSupported()) {
+          return JSON.stringify({ ok: false, code: 'unsupported', message: 'Audio recording is not supported in this browser.' });
+        }
+        try {
+          mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+            ? 'audio/webm;codecs=opus'
+            : (MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : '');
+          mediaRecorder = mime ? new MediaRecorder(mediaStream, { mimeType: mime }) : new MediaRecorder(mediaStream);
+          audioChunks = [];
+          recStartTime = Date.now();
+          mediaRecorder.ondataavailable = (e) => {
+            if (e.data && e.data.size > 0) audioChunks.push(e.data);
+          };
+          mediaRecorder.start(200);
+          return JSON.stringify({ ok: true });
+        } catch (e) {
+          cleanupStream();
+          const name = e && e.name ? e.name : '';
+          const denied = name === 'NotAllowedError' || name === 'PermissionDeniedError';
+          return JSON.stringify({
+            ok: false,
+            code: denied ? 'permission_denied' : 'recorder_error',
+            message: denied
+              ? 'Allow microphone access in your browser to record voice memos.'
+              : 'Unable to start browser audio recording.'
+          });
+        }
+      }
+
+      function cleanupStream() {
+        if (mediaStream) {
+          try { mediaStream.getTracks().forEach(t => t.stop()); } catch (_) {}
+          mediaStream = null;
+        }
+        mediaRecorder = null;
+      }
+
+      function stopRecording() {
+        return new Promise((resolve) => {
+          if (!mediaRecorder) {
+            resolve(JSON.stringify({ ok: false, code: 'recorder_empty', message: 'No active recording.' }));
+            return;
+          }
+          const rec = mediaRecorder;
+          const elapsed = Math.max(250, Date.now() - recStartTime);
+          rec.onstop = () => {
+            const type = rec.mimeType || 'audio/webm';
+            const blob = new Blob(audioChunks, { type });
+            audioChunks = [];
+            cleanupStream();
+            if (!blob.size) {
+              resolve(JSON.stringify({ ok: false, code: 'recorder_empty', message: 'No audio was recorded.' }));
+              return;
+            }
+            const reader = new FileReader();
+            reader.onloadend = () => {
+              resolve(JSON.stringify({ ok: true, filePath: reader.result, durationMs: elapsed }));
+            };
+            reader.onerror = () => {
+              const url = URL.createObjectURL(blob);
+              resolve(JSON.stringify({ ok: true, filePath: url, durationMs: elapsed }));
+            };
+            reader.readAsDataURL(blob);
+          };
+          try {
+            rec.stop();
+          } catch (_) {
+            cleanupStream();
+            resolve(JSON.stringify({ ok: false, code: 'recorder_error', message: 'Failed to stop recording.' }));
+          }
+        });
+      }
+
+      function cancelRecording() {
+        if (mediaRecorder) {
+          try { mediaRecorder.onstop = null; mediaRecorder.stop(); } catch (_) {}
+        }
+        audioChunks = [];
+        cleanupStream();
+      }
+
+      function playAudio(src, onPos, onEnd, onErr) {
+        stopAudio();
+        try {
+          const audio = new Audio(src);
+          activePlayer = audio;
+          audio.onended = () => {
+            clearInterval(playbackTimer);
+            playbackTimer = null;
+            activePlayer = null;
+            onEnd();
+          };
+          audio.onerror = () => {
+            clearInterval(playbackTimer);
+            playbackTimer = null;
+            activePlayer = null;
+            onErr('Unable to play voice recording in browser.');
+          };
+          audio.play().then(() => {
+            playbackTimer = setInterval(() => {
+              if (!activePlayer) return;
+              const dur = Number.isFinite(activePlayer.duration)
+                ? Math.round(activePlayer.duration * 1000)
+                : 0;
+              const pos = Math.round((activePlayer.currentTime || 0) * 1000);
+              onPos(pos, dur);
+            }, 150);
+          }).catch((e) => {
+            onErr(String(e && e.message ? e.message : e));
+          });
+          return true;
+        } catch (e) {
+          onErr(String(e));
+          return false;
+        }
+      }
+
+      function stopAudio() {
+        if (playbackTimer) {
+          clearInterval(playbackTimer);
+          playbackTimer = null;
+        }
+        if (activePlayer) {
+          try { activePlayer.pause(); activePlayer.currentTime = 0; } catch (_) {}
+          activePlayer = null;
+        }
+      }
+
+      return {
+        playClick,
+        openUrl,
+        downloadText,
+        shareToWhatsApp,
+        isSpeechSupported,
+        startSpeech,
+        stopSpeech,
+        cancelSpeech,
+        isAudioRecordingSupported,
+        startRecording,
+        stopRecording,
+        cancelRecording,
+        playAudio,
+        stopAudio
+      };
+    })();
+
+    window.addEventListener('flutter-first-frame', function () {
+      const splash = document.getElementById('sc-splash');
+      if (splash) {
+        splash.classList.add('hidden');
+        setTimeout(() => { try { splash.remove(); } catch (_) {} }, 320);
+      }
+    });
+  </script>
+</head>
+<body>
+  <div id="sc-splash" role="status" aria-label="Loading Smart Calc">
+    <div class="sc-logo-ring">
+      <div class="sc-logo-inner">=</div>
+    </div>
+    <div class="sc-title">Smart Calc</div>
+    <div class="sc-sub">Notepad Calculator &bull; Voice &amp; Currency</div>
+    <div class="sc-bar"></div>
+  </div>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>
