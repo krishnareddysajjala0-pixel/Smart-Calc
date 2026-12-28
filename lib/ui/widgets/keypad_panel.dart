@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../engine/calc_engine.dart';
@@ -139,7 +140,7 @@ class _KeypadPanelState extends State<KeypadPanel> {
   }
 
   Future<void> _handleAction(KeypadAction action) async {
-    await SoundHapticService.triggerKeyFeedback(widget.controller.settings);
+    unawaited(SoundHapticService.triggerKeyFeedback(widget.controller.settings));
 
     if (action.type == KeypadActionType.insertFunction &&
         widget.controller.settings.usePopupKeypad) {
@@ -1097,13 +1098,13 @@ class _KeypadPanelState extends State<KeypadPanel> {
           sub2: KeypadActionCatalog.aShr),
       const KeypadCell(main: KeypadActionCatalog.aOr),
       const KeypadCell(
-          main: KeypadActionCatalog.aMoveLeft,
-          sub1: KeypadActionCatalog.aLineStart,
-          sub2: KeypadActionCatalog.aSelStart),
+          main: KeypadActionCatalog.aBackspace,
+          sub1: KeypadActionCatalog.aClearAll,
+          sub2: KeypadActionCatalog.aClearLine),
       const KeypadCell(
-          main: KeypadActionCatalog.aMoveRight,
-          sub1: KeypadActionCatalog.aLineEnd,
-          sub2: KeypadActionCatalog.aSelEnd),
+          main: KeypadActionCatalog.aEnter,
+          sub1: KeypadActionCatalog.aLineRef,
+          sub2: KeypadActionCatalog.aEq),
       // Row 2
       const KeypadCell(
           main: KeypadActionCatalog.a4, sub1: KeypadActionCatalog.aHexD),
@@ -1178,13 +1179,13 @@ class _KeypadPanelState extends State<KeypadPanel> {
           main: KeypadActionCatalog.aSpace,
           sub1: KeypadActionCatalog.aLineRef),
       const KeypadCell(
-          main: KeypadActionCatalog.aBackspace,
-          sub1: KeypadActionCatalog.aClearAll,
-          sub2: KeypadActionCatalog.aClearLine),
+          main: KeypadActionCatalog.aMoveLeft,
+          sub1: KeypadActionCatalog.aLineStart,
+          sub2: KeypadActionCatalog.aSelStart),
       const KeypadCell(
-          main: KeypadActionCatalog.aEnter,
-          sub1: KeypadActionCatalog.aLineRef,
-          sub2: KeypadActionCatalog.aEq),
+          main: KeypadActionCatalog.aMoveRight,
+          sub1: KeypadActionCatalog.aLineEnd,
+          sub2: KeypadActionCatalog.aSelEnd),
     ];
     return _buildGridKeypad(
       cells: cells,
@@ -1801,6 +1802,17 @@ class _KeypadCellButtonState extends State<_KeypadCellButton> {
   int _swipeDir = 0; // -1 up (sub1), 1 down (sub2)
   double _dragAccum = 0;
   bool _isPressed = false;
+  Offset? _pointerDownPos;
+  int? _activePointer;
+  double _maxDx = 0;
+  double _maxDy = 0;
+  bool _handledGesture = false;
+
+  void _fireAction(KeypadAction action) {
+    if (_handledGesture) return;
+    _handledGesture = true;
+    widget.onTrigger(action);
+  }
 
   bool get hasSubs => widget.cell.sub1 != null || widget.cell.sub2 != null;
 
@@ -1959,52 +1971,132 @@ class _KeypadCellButtonState extends State<_KeypadCellButton> {
     final showOps =
         widget.settings.subButtonCaption == SubButtonCaption.operations;
 
-    return GestureDetector(
-      onTapDown: main == null ? null : (_) => setState(() => _isPressed = true),
-      onTapUp: main == null ? null : (_) => setState(() => _isPressed = false),
-      onTapCancel:
-          main == null ? null : () => setState(() => _isPressed = false),
-      onTap: main == null ? null : () => widget.onTrigger(main),
-      onLongPress: (hasSubs &&
-              widget.settings.subButtonInputMethod ==
-                  SubButtonInputMethod.longTap)
-          ? () {
-              setState(() => _isPressed = false);
-              _showSubPopup(context);
-            }
-          : null,
-      onVerticalDragStart: widget.settings.subButtonInputMethod ==
-              SubButtonInputMethod.swipe
-          ? (_) {
-              _dragAccum = 0;
-              setState(() {
-                _isPressed = false;
-                _swipeDir = 0;
-              });
-            }
-          : null,
-      onVerticalDragUpdate: widget.settings.subButtonInputMethod ==
-              SubButtonInputMethod.swipe
-          ? (details) {
-              _dragAccum += details.delta.dy;
-              final nextDir = _dragAccum < -18 && sub1 != null
-                  ? -1
-                  : (_dragAccum > 18 && sub2 != null ? 1 : 0);
-              if (nextDir != _swipeDir) setState(() => _swipeDir = nextDir);
-            }
-          : null,
-      onVerticalDragEnd: widget.settings.subButtonInputMethod ==
-              SubButtonInputMethod.swipe
-          ? (_) {
-              if (_swipeDir == -1 && sub1 != null) {
-                widget.onTrigger(sub1);
-              } else if (_swipeDir == 1 && sub2 != null) {
-                widget.onTrigger(sub2);
+    final enableSwipe = hasSubs &&
+        widget.settings.subButtonInputMethod == SubButtonInputMethod.swipe;
+
+    return Listener(
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: main == null
+          ? null
+          : (event) {
+              _activePointer = event.pointer;
+              _pointerDownPos = event.position;
+              _maxDx = 0;
+              _maxDy = 0;
+              _handledGesture = false;
+            },
+      onPointerMove: main == null
+          ? null
+          : (event) {
+              if (event.pointer != _activePointer || _pointerDownPos == null) {
+                return;
               }
-              setState(() => _swipeDir = 0);
-            }
-          : null,
-      child: AnimatedScale(
+              _maxDx = math.max(
+                  _maxDx, (event.position.dx - _pointerDownPos!.dx).abs());
+              _maxDy = math.max(
+                  _maxDy, (event.position.dy - _pointerDownPos!.dy).abs());
+            },
+      onPointerCancel: main == null
+          ? null
+          : (event) {
+              if (event.pointer == _activePointer) {
+                _activePointer = null;
+                _pointerDownPos = null;
+                _handledGesture = true;
+                if (mounted && _isPressed) setState(() => _isPressed = false);
+              }
+            },
+      onPointerUp: main == null
+          ? null
+          : (event) {
+              if (event.pointer != _activePointer) return;
+              final downPos = _pointerDownPos;
+              final maxDx = _maxDx;
+              final maxDy = _maxDy;
+              _activePointer = null;
+              _pointerDownPos = null;
+              if (downPos == null) return;
+              final box = context.findRenderObject() as RenderBox?;
+              final insideButton = box != null &&
+                  box.hasSize &&
+                  box.paintBounds
+                      .inflate(8.0)
+                      .contains(box.globalToLocal(event.position));
+              scheduleMicrotask(() {
+                if (!mounted || _handledGesture) return;
+                // Rescue minor thumb jitter inside the button that causes
+                // TapGestureRecognizer to cancel under touch slop, while still
+                // allowing horizontal PageView swipes or slide-off cancels.
+                if (insideButton &&
+                    maxDx < 18.0 &&
+                    maxDy < 36.0 &&
+                    _swipeDir == 0) {
+                  _fireAction(main);
+                }
+                if (_isPressed) setState(() => _isPressed = false);
+              });
+            },
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: main == null ? null : (_) => setState(() => _isPressed = true),
+        onTapUp: main == null ? null : (_) => setState(() => _isPressed = false),
+        onTapCancel:
+            main == null ? null : () => setState(() => _isPressed = false),
+        onTap: main == null ? null : () => _fireAction(main),
+        onLongPress: (hasSubs &&
+                widget.settings.subButtonInputMethod ==
+                    SubButtonInputMethod.longTap)
+            ? () {
+                _handledGesture = true;
+                setState(() => _isPressed = false);
+                _showSubPopup(context);
+              }
+            : null,
+        onVerticalDragStart: enableSwipe
+            ? (_) {
+                _dragAccum = 0;
+                setState(() {
+                  _isPressed = true;
+                  _swipeDir = 0;
+                });
+              }
+            : null,
+        onVerticalDragUpdate: enableSwipe
+            ? (details) {
+                _dragAccum += details.delta.dy;
+                final nextDir = _dragAccum < -18 && sub1 != null
+                    ? -1
+                    : (_dragAccum > 18 && sub2 != null ? 1 : 0);
+                if (nextDir != _swipeDir) setState(() => _swipeDir = nextDir);
+              }
+            : null,
+        onVerticalDragEnd: enableSwipe
+            ? (_) {
+                if (_swipeDir == -1 && sub1 != null) {
+                  _fireAction(sub1);
+                } else if (_swipeDir == 1 && sub2 != null) {
+                  _fireAction(sub2);
+                } else if (main != null) {
+                  // Prevent slight touch/thumb jitter from swallowing a primary tap.
+                  _fireAction(main);
+                }
+                _dragAccum = 0;
+                setState(() {
+                  _isPressed = false;
+                  _swipeDir = 0;
+                });
+              }
+            : null,
+        onVerticalDragCancel: enableSwipe
+            ? () {
+                _dragAccum = 0;
+                setState(() {
+                  _isPressed = false;
+                  _swipeDir = 0;
+                });
+              }
+            : null,
+        child: AnimatedScale(
         scale: _isPressed ? 0.94 : 1.0,
         duration: const Duration(milliseconds: 80),
         child: main == null
@@ -2074,6 +2166,7 @@ class _KeypadCellButtonState extends State<_KeypadCellButton> {
                   ],
                 ),
               ),
+        ),
       ),
     );
   }

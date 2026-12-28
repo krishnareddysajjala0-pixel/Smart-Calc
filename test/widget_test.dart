@@ -546,7 +546,7 @@ void main() {
     expect(engine.countLineItemValues('Subtotal', settings: s), 0);
   });
 
-  testWidgets('Numeric keypad has arrow keys on top row and delete/enter on bottom row',
+  testWidgets('Numeric keypad has delete/enter on top row and arrow keys on bottom row',
       (WidgetTester tester) async {
     tester.view.physicalSize = const Size(412, 915);
     tester.view.devicePixelRatio = 1.0;
@@ -570,12 +570,12 @@ void main() {
             of: find.byType(KeypadPanel), matching: find.text('0')))
         .dy;
 
-    expect((leftArrowY - sevenY).abs(), lessThan(4.0));
-    expect((rightArrowY - sevenY).abs(), lessThan(4.0));
-    expect((backspaceY - zeroY).abs(), lessThan(4.0));
-    expect((enterY - zeroY).abs(), lessThan(4.0));
-    expect(leftArrowY, lessThan(backspaceY));
-    expect(rightArrowY, lessThan(enterY));
+    expect((backspaceY - sevenY).abs(), lessThan(4.0));
+    expect((enterY - sevenY).abs(), lessThan(4.0));
+    expect((leftArrowY - zeroY).abs(), lessThan(4.0));
+    expect((rightArrowY - zeroY).abs(), lessThan(4.0));
+    expect(backspaceY, lessThan(leftArrowY));
+    expect(enterY, lessThan(rightArrowY));
   });
 
   test('VoiceNumberNormalizer & VoiceMathFormatter convert numbers across languages to digits', () {
@@ -771,5 +771,138 @@ void main() {
     expect(find.text('Total: 0'), findsOneWidget);
     final scaffoldRect = tester.getRect(find.byType(Scaffold).first);
     expect(scaffoldRect.width, lessThanOrEqualTo(1002.0));
+  });
+
+  testWidgets('Enter key handles touch jitter and hardware NumpadEnter/initial Enter cleanly',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const KrishCalcApp());
+    await tester.pumpAndSettle();
+
+    // 1. Hardware Enter without clicking the TextField first focuses & inserts newline.
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    TextField editor = tester.widget<TextField>(find.byType(TextField).first);
+    expect(editor.controller!.text, '\n');
+
+    // 2. Touch jitter exceeding kTouchSlop on the on-screen ↵ key still inserts newline.
+    final enterFinder = find.byIcon(Icons.keyboard_return).first;
+    final enterCenter = tester.getCenter(enterFinder);
+    final gesture = await tester.startGesture(enterCenter);
+    await tester.pump(const Duration(milliseconds: 20));
+    await gesture.moveBy(const Offset(0, 12));
+    await tester.pump(const Duration(milliseconds: 20));
+    await gesture.moveBy(const Offset(0, 8)); // crosses 18px touch slop cleanly
+    await tester.pump(const Duration(milliseconds: 20));
+    await gesture.moveBy(const Offset(0, -14)); // net drag remains inside swipe band
+    await tester.pump(const Duration(milliseconds: 20));
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    editor = tester.widget<TextField>(find.byType(TextField).first);
+    expect(editor.controller!.text, '\n\n');
+
+    // 3. Hardware NumpadEnter inserts newline cleanly too (including when logicalKey
+    // reports enter alongside PhysicalKeyboardKey.numpadEnter).
+    await tester.sendKeyEvent(LogicalKeyboardKey.numpadEnter);
+    await tester.pumpAndSettle();
+    editor = tester.widget<TextField>(find.byType(TextField).first);
+    expect(editor.controller!.text, '\n\n\n');
+
+    await simulateKeyDownEvent(
+      LogicalKeyboardKey.enter,
+      physicalKey: PhysicalKeyboardKey.numpadEnter,
+    );
+    await simulateKeyUpEvent(
+      LogicalKeyboardKey.enter,
+      physicalKey: PhysicalKeyboardKey.numpadEnter,
+    );
+    await tester.pumpAndSettle();
+    editor = tester.widget<TextField>(find.byType(TextField).first);
+    expect(editor.controller!.text, '\n\n\n\n');
+  });
+
+  testWidgets('Mobile long line wrapping keeps single serial number and aligns next line under text scaling',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(
+      const MediaQuery(
+        data: MediaQueryData(
+          size: Size(360, 780),
+          textScaler: TextScaler.linear(1.35),
+        ),
+        child: KrishCalcApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Long single line with bold keyword & many characters before pressing Enter:
+    // must wrap visually across multiple rows while only serial number '1' exists.
+    const longLine1 =
+        'total_groceries_budget_alpha_beta_gamma = 120 + 240 + 360 + 480';
+    await tester.enterText(find.byType(TextField).first, longLine1);
+    await tester.pumpAndSettle();
+
+    expect(find.text('1'), findsNWidgets(2)); // keypad '1' + line 1 serial number
+    expect(find.text('2'), findsOneWidget); // only keypad '2', NO serial number '2'
+
+    // Now add line 2 and verify line 2 serial number sits below ALL wrapped rows of line 1.
+    await tester.enterText(find.byType(TextField).first, '$longLine1\n55');
+    await tester.pumpAndSettle();
+
+    expect(find.text('2'), findsNWidgets(2)); // keypad '2' + line 2 serial number
+    final line1Finder = find.text('1').first;
+    final line2Finder = find.text('2').first;
+    final y1 = tester.getTopLeft(line1Finder).dy;
+    final y2 = tester.getTopLeft(line2Finder).dy;
+    // At 1.35x text scaling on 360px width, line 1 wraps >= 2 rows (> 60px tall).
+    expect(y2 - y1, greaterThan(60.0));
+  });
+
+  testWidgets('Repeated Enter presses on mobile viewport scroll sheet to keep new line visible',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 700);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const KrishCalcApp());
+    await tester.pumpAndSettle();
+
+    final enterBtn = find.byIcon(Icons.keyboard_return).first;
+    for (int i = 0; i < 20; i++) {
+      await tester.tap(enterBtn);
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+
+    final editor = tester.widget<TextField>(find.byType(TextField).first);
+    expect(editor.controller!.text.split('\n').length, 21);
+    final scrollable = tester.widget<SingleChildScrollView>(
+      find.byType(SingleChildScrollView).first,
+    );
+    expect(scrollable.controller!.hasClients, isTrue);
+    expect(
+      scrollable.controller!.position.maxScrollExtent,
+      greaterThan(0.0),
+    );
+    expect(scrollable.controller!.offset, greaterThan(0.0));
   });
 }

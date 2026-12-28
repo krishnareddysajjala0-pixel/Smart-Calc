@@ -39,11 +39,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _isTextKeyboardMode = false; // false = 123 custom keypad, true = ABC IME
   bool _draftsExpandedInDrawer = true;
   int _lastCaretLine = 0;
+  bool _pendingScrollCaretIntoView = false;
+  int _scrollRequestToken = 0;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    HardwareKeyboard.instance.addHandler(_handleGlobalKeyEvent);
     _editorCtrl = SyntaxTextController(
       calcEngine: widget.controller.calcEngine,
       settings: widget.controller.settings,
@@ -57,6 +60,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    HardwareKeyboard.instance.removeHandler(_handleGlobalKeyEvent);
     widget.controller.removeListener(_onControllerChanged);
     _editorCtrl.removeListener(_onSelectionChanged);
     _editorCtrl.dispose();
@@ -80,6 +84,158 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         }
       });
     }
+  }
+
+  static String _normalizeNewlines(String input) {
+    if (!input.contains('\r') &&
+        !input.contains('\u2028') &&
+        !input.contains('\u2029')) {
+      return input;
+    }
+    return input
+        .replaceAll('\r\n', '\n')
+        .replaceAll('\r', '\n')
+        .replaceAll('\u2028', '\n')
+        .replaceAll('\u2029', '\n');
+  }
+
+  static List<List<TextSpan>> _splitTextSpanByNewline(
+    TextSpan root,
+    TextStyle baseStyle,
+  ) {
+    final lines = <List<TextSpan>>[<TextSpan>[]];
+
+    void walk(TextSpan span, TextStyle inheritedStyle) {
+      final effectiveStyle =
+          span.style != null ? inheritedStyle.merge(span.style) : inheritedStyle;
+      final text = span.text;
+      if (text != null && text.isNotEmpty) {
+        final parts = _normalizeNewlines(text).split('\n');
+        for (int i = 0; i < parts.length; i++) {
+          if (i > 0) {
+            lines.add(<TextSpan>[]);
+          }
+          if (parts[i].isNotEmpty) {
+            lines.last.add(TextSpan(text: parts[i], style: effectiveStyle));
+          }
+        }
+      }
+      final children = span.children;
+      if (children != null) {
+        for (final child in children) {
+          if (child is TextSpan) {
+            walk(child, effectiveStyle);
+          }
+        }
+      }
+    }
+
+    walk(root, baseStyle);
+    return lines;
+  }
+
+  void _scheduleScrollCaretIntoView(
+    List<double> lineTops,
+    List<double> lineHeights,
+    int caretLine,
+  ) {
+    if (!_pendingScrollCaretIntoView) return;
+    if (caretLine < 0 ||
+        caretLine >= lineTops.length ||
+        caretLine >= lineHeights.length) {
+      return;
+    }
+    final targetTop = lineTops[caretLine];
+    final targetBottom = targetTop + lineHeights[caretLine] + 16.0;
+    final token = ++_scrollRequestToken;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || token != _scrollRequestToken) return;
+      _pendingScrollCaretIntoView = false;
+      if (!_sheetScrollCtrl.hasClients) return;
+      final pos = _sheetScrollCtrl.position;
+      if (!pos.hasViewportDimension) return;
+      final viewH = pos.viewportDimension;
+      final cur = pos.pixels;
+      if (targetBottom > cur + viewH) {
+        final dest = (targetBottom - viewH).clamp(0.0, pos.maxScrollExtent);
+        if ((dest - cur).abs() > 0.5) {
+          _sheetScrollCtrl.jumpTo(dest);
+        }
+      } else if (targetTop - 8.0 < cur) {
+        final dest = (targetTop - 8.0).clamp(0.0, pos.maxScrollExtent);
+        if ((dest - cur).abs() > 0.5) {
+          _sheetScrollCtrl.jumpTo(dest);
+        }
+      }
+    });
+  }
+
+  bool _hasOtherEditableFocus() {
+    if (_editorFocus.hasFocus) return false;
+    final primaryCtx = FocusManager.instance.primaryFocus?.context;
+    if (primaryCtx == null) return false;
+    return primaryCtx.widget is EditableText ||
+        primaryCtx.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
+  void _focusEditorAfterKeystroke() {
+    if (kIsWeb) {
+      Future<void>.delayed(const Duration(milliseconds: 40), () {
+        if (mounted && !_editorFocus.hasFocus) {
+          _editorFocus.requestFocus();
+        }
+      });
+    } else if (!_editorFocus.hasFocus) {
+      _editorFocus.requestFocus();
+    }
+  }
+
+  bool _handleGlobalKeyEvent(KeyEvent event) {
+    if (!mounted || (event is! KeyDownEvent && event is! KeyRepeatEvent)) {
+      return false;
+    }
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) return false;
+    if (_scaffoldKey.currentState?.isDrawerOpen ?? false) return false;
+    if (HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.isMetaPressed ||
+        HardwareKeyboard.instance.isAltPressed) {
+      return false;
+    }
+    if (_hasOtherEditableFocus()) return false;
+
+    final key = event.logicalKey;
+    final isNumpadEnter = key == LogicalKeyboardKey.numpadEnter ||
+        event.physicalKey == PhysicalKeyboardKey.numpadEnter;
+    final isWebMobileNoTextInput = kIsWeb &&
+        !_isTextKeyboardMode &&
+        (defaultTargetPlatform == TargetPlatform.iOS ||
+            defaultTargetPlatform == TargetPlatform.android);
+
+    // Ensure NumpadEnter (including when Web reports location 0 / Enter) and
+    // Enter under TextInputType.none on mobile web always insert a newline.
+    if (isNumpadEnter ||
+        (key == LogicalKeyboardKey.enter &&
+            (!_editorFocus.hasFocus || isWebMobileNoTextInput))) {
+      _insertTextAtCursor('\n', requestFocus: false);
+      _focusEditorAfterKeystroke();
+      return true;
+    }
+
+    if (!_editorFocus.hasFocus) {
+      if (key == LogicalKeyboardKey.backspace) {
+        _handleKeypadAction(KeypadActionCatalog.aBackspace);
+        _focusEditorAfterKeystroke();
+        return true;
+      }
+      final ch = event.character;
+      if (ch != null && ch.length == 1 && ch.codeUnitAt(0) >= 32) {
+        _insertTextAtCursor(ch, requestFocus: false);
+        _focusEditorAfterKeystroke();
+        return true;
+      }
+    }
+    return false;
   }
 
   void _onSelectionChanged() {
@@ -123,6 +279,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     String rawInsert, {
     int cursorShiftBack = 0,
     bool allowSmartSpaces = true,
+    bool requestFocus = true,
   }) {
     final val = _editorCtrl.value;
     final text = val.text;
@@ -142,6 +299,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     final next = text.replaceRange(start, end, insert);
     final nextOffset = (start + insert.length - cursorShiftBack).clamp(0, next.length);
+    _pendingScrollCaretIntoView = true;
     _editorCtrl.value = TextEditingValue(
       text: next,
       selection: TextSelection.collapsed(offset: nextOffset),
@@ -150,7 +308,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       next,
       prevSelection: val.selection,
     );
-    if (!_isTextKeyboardMode && !_editorFocus.hasFocus) {
+    if (requestFocus && !_isTextKeyboardMode && !_editorFocus.hasFocus) {
       _editorFocus.requestFocus();
     }
   }
@@ -221,6 +379,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _insertTextAtCursor('\n');
         break;
       case KeypadActionType.backspace:
+        _pendingScrollCaretIntoView = true;
         if (start != end) {
           final next = text.replaceRange(start, end, '');
           _editorCtrl.value = TextEditingValue(
@@ -238,6 +397,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         }
         break;
       case KeypadActionType.clearAll:
+        _pendingScrollCaretIntoView = true;
         _editorCtrl.value = const TextEditingValue(
           text: '',
           selection: TextSelection.collapsed(offset: 0),
@@ -245,6 +405,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         widget.controller.updateText('', prevSelection: val.selection);
         break;
       case KeypadActionType.clearLine:
+        _pendingScrollCaretIntoView = true;
         final lineStart = _lineStartOffset(text, start);
         final lineEnd = _lineEndOffset(text, end);
         final next = text.replaceRange(lineStart, lineEnd, '');
@@ -255,10 +416,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         widget.controller.updateText(next, prevSelection: val.selection);
         break;
       case KeypadActionType.moveLeft:
+        _pendingScrollCaretIntoView = true;
         final nextPos = (start - 1).clamp(0, text.length);
         _editorCtrl.selection = TextSelection.collapsed(offset: nextPos);
         break;
       case KeypadActionType.moveRight:
+        _pendingScrollCaretIntoView = true;
         final nextPos = (end + 1).clamp(0, text.length);
         _editorCtrl.selection = TextSelection.collapsed(offset: nextPos);
         break;
@@ -1160,8 +1323,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       height: 1.4,
       forceStrutHeight: true,
     );
-    final singleLineHeight = settings.textSize * 1.4;
-    final rawLines = _editorCtrl.text.split('\n');
+    final textScaler = MediaQuery.textScalerOf(context);
+    final singleLineTp = TextPainter(
+      text: TextSpan(text: ' ', style: textStyle),
+      strutStyle: strutStyle,
+      textScaler: textScaler,
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final singleLineHeight = math.max(
+      textScaler.scale(settings.textSize * 1.4),
+      singleLineTp.height,
+    );
+    final rawLines = _normalizeNewlines(_editorCtrl.text).split('\n');
     final caretLine = _currentCaretLineIndex(_editorCtrl.text, _editorCtrl.selection);
 
     return Container(
@@ -1193,7 +1366,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   final usableW = math.max(120.0, totalW - gutterW - 2.0);
                   final editorColW = usableW * 0.67;
                   final resultsColW = usableW * 0.33;
-                  final editorInnerW = math.max(40.0, editorColW - 18.0);
+                  // Match RenderEditable inner wrap width: contentPadding (20) + caret margin (3).
+                  final editorInnerW = math.max(40.0, editorColW - 23.0);
+                  final styledRootSpan = _editorCtrl.buildTextSpan(
+                    context: context,
+                    style: textStyle,
+                    withComposing: false,
+                  );
+                  final lineSpans = _splitTextSpanByNewline(
+                    styledRootSpan,
+                    textStyle,
+                  );
 
                   // Compute exact top offset & height of each logical line using TextPainter
                   final lineHeights = <double>[];
@@ -1205,9 +1388,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     final lineText = rawLines[i];
                     double h = singleLineHeight;
                     if (lineText.isNotEmpty) {
+                      final spanForLine =
+                          i < lineSpans.length && lineSpans[i].isNotEmpty
+                              ? TextSpan(
+                                  style: textStyle,
+                                  children: lineSpans[i],
+                                )
+                              : TextSpan(text: lineText, style: textStyle);
                       final tp = TextPainter(
-                        text: TextSpan(text: lineText, style: textStyle),
+                        text: spanForLine,
                         strutStyle: strutStyle,
+                        textScaler: textScaler,
                         textDirection: TextDirection.ltr,
                       )..layout(maxWidth: editorInnerW);
                       h = math.max(singleLineHeight, tp.height);
@@ -1215,6 +1406,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     lineHeights.add(h);
                     curY += h;
                   }
+                  _scheduleScrollCaretIntoView(
+                    lineTops,
+                    lineHeights,
+                    caretLine,
+                  );
 
                   final contentHeight = curY + 12.0;
                   final minViewportHeight = constraints.maxHeight;
@@ -1300,10 +1496,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               width: editorColW,
                               height: sheetHeight,
                               child: TextField(
-                                key: ValueKey(
-                                    'editor_${_isTextKeyboardMode ? 'abc' : '123'}'),
                                 controller: _editorCtrl,
                                 focusNode: _editorFocus,
+                                autofocus: kIsWeb &&
+                                    defaultTargetPlatform !=
+                                        TargetPlatform.android &&
+                                    defaultTargetPlatform != TargetPlatform.iOS,
                                 maxLines: null,
                                 keyboardType: (_isTextKeyboardMode ||
                                         (kIsWeb &&
@@ -1314,12 +1512,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                     ? TextInputType.multiline
                                     : TextInputType.none,
                                 textInputAction: TextInputAction.newline,
+                                cursorWidth: 2.0,
                                 onTap: () {
                                   if (_isTextKeyboardMode) {
                                     SystemChannels.textInput
                                         .invokeMethod('TextInput.show');
                                   }
                                 },
+                                onEditingComplete: () {},
+                                onSubmitted: (_) => _insertTextAtCursor('\n'),
                                 style: textStyle,
                                 strutStyle: strutStyle,
                                 cursorColor: Color(theme.keypadMenuColor),
@@ -1330,8 +1531,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                       horizontal: 10, vertical: 10),
                                 ),
                                 onChanged: (val) {
+                                  final normalized = _normalizeNewlines(val);
+                                  if (normalized != val) {
+                                    final sel = _editorCtrl.selection;
+                                    final nextPos = sel.baseOffset
+                                        .clamp(0, normalized.length);
+                                    _editorCtrl.value = TextEditingValue(
+                                      text: normalized,
+                                      selection: TextSelection.collapsed(
+                                          offset: nextPos),
+                                    );
+                                  }
+                                  _pendingScrollCaretIntoView = true;
                                   widget.controller.updateText(
-                                    val,
+                                    normalized,
                                     prevSelection: _editorCtrl.selection,
                                   );
                                 },
@@ -1819,7 +2032,10 @@ class _SheetLinesPainter extends CustomPainter {
   bool shouldRepaint(covariant _SheetLinesPainter old) =>
       old.caretLine != caretLine ||
       old.showRuledLine != showRuledLine ||
-      old.lineTops.length != lineTops.length ||
+      old.singleLineHeight != singleLineHeight ||
+      old.sheetHeight != sheetHeight ||
       old.caretColor != caretColor ||
-      old.ruledColor != ruledColor;
+      old.ruledColor != ruledColor ||
+      !listEquals(old.lineHeights, lineHeights) ||
+      !listEquals(old.lineTops, lineTops);
 }

@@ -41,7 +41,7 @@ class StorageSnapshot {
 class StorageService {
   static const _kSettings = 'krishcalc_settings_v1';
   static const _kKeypads = 'krishcalc_keypads_v1';
-  static const _kKeypadsMigratedArrowsV1 = 'krishcalc_keypads_arrows_top_v1';
+  static const _kKeypadsMigratedDeleteTopV2 = 'krishcalc_keypads_delete_top_v2';
   static const _kFolders = 'krishcalc_folders_v1';
   static const _kFiles = 'krishcalc_files_v1';
   static const _kDrafts = 'krishcalc_drafts_v1';
@@ -76,28 +76,28 @@ class StorageService {
           keypads = list
               .map((e) => KeypadPageConfig.fromJson(e as Map<String, dynamic>))
               .toList();
-          if (!(prefs.getBool(_kKeypadsMigratedArrowsV1) ?? false)) {
+          if (!(prefs.getBool(_kKeypadsMigratedDeleteTopV2) ?? false)) {
             bool migratedAny = false;
             keypads = keypads.map((kp) {
               if ((kp.id == 'builtin_numeric' || kp.id == 'builtin_math') &&
                   kp.cells.length == 20 &&
-                  kp.cells[3].main?.id == 'cmd_back' &&
-                  kp.cells[4].main?.id == 'cmd_enter' &&
-                  kp.cells[18].main?.id == 'cmd_left' &&
-                  kp.cells[19].main?.id == 'cmd_right') {
+                  kp.cells[3].main?.id == 'cmd_left' &&
+                  kp.cells[4].main?.id == 'cmd_right' &&
+                  kp.cells[18].main?.id == 'cmd_back' &&
+                  kp.cells[19].main?.id == 'cmd_enter') {
                 migratedAny = true;
                 final updated = List<KeypadCell>.from(kp.cells);
-                final prevDel = updated[3];
-                final prevEnt = updated[4];
+                final prevLeft = updated[3];
+                final prevRight = updated[4];
                 updated[3] = updated[18];
                 updated[4] = updated[19];
-                updated[18] = prevDel;
-                updated[19] = prevEnt;
+                updated[18] = prevLeft;
+                updated[19] = prevRight;
                 return kp.copyWith(cells: updated);
               }
               return kp;
             }).toList();
-            await prefs.setBool(_kKeypadsMigratedArrowsV1, true);
+            await prefs.setBool(_kKeypadsMigratedDeleteTopV2, true);
             if (migratedAny) {
               await prefs.setString(
                 _kKeypads,
@@ -108,7 +108,7 @@ class StorageService {
         }
       } catch (_) {}
     } else {
-      await prefs.setBool(_kKeypadsMigratedArrowsV1, true);
+      await prefs.setBool(_kKeypadsMigratedDeleteTopV2, true);
     }
 
     List<NoteFolder> folders = [];
