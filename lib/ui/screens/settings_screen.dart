@@ -825,6 +825,14 @@ class _EditorSettingsPage extends StatelessWidget {
             },
           ),
           SwitchListTile(
+            title: const Text('Bold text while typing'),
+            subtitle: const Text(
+                'Display typed expressions, notes & results in bold'),
+            value: s.boldEditorText,
+            onChanged: (v) =>
+                controller.updateSettings(s.copyWith(boldEditorText: v)),
+          ),
+          SwitchListTile(
             title: const Text('Show line numbers'),
             value: s.showLineNumbers,
             onChanged: (v) =>

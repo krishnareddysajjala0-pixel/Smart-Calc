@@ -435,11 +435,42 @@
         }
       }
 
+      async function shareFileBytes(filename, mimeType, bytes, title, text) {
+        const cleanTitle = (title || 'Smart Calc Note').trim();
+        const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+        try {
+          const file = new File([data], filename, { type: mimeType });
+          const shareData = { files: [file], title: cleanTitle };
+          if (text) shareData.text = text;
+          if (navigator.canShare && navigator.canShare(shareData)) {
+            await navigator.share(shareData);
+            return 'shared';
+          }
+        } catch (e) {
+          if (e && e.name === 'AbortError') return 'cancelled';
+        }
+        try {
+          const blob = new Blob([data], { type: mimeType });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(() => URL.revokeObjectURL(url), 1500);
+          return 'downloaded';
+        } catch (_) {
+          return 'error';
+        }
+      }
+
       return {
         playClick,
         openUrl,
         downloadText,
         shareToWhatsApp,
+        shareFileBytes,
         isSpeechSupported,
         startSpeech,
         stopSpeech,
@@ -495,6 +526,6 @@
     <div class="sc-sub">Notepad Calculator &bull; Voice &amp; Currency</div>
     <div class="sc-bar"></div>
   </div>
-  <script src="flutter_bootstrap.js" async></script>
+  <script src="flutter_bootstrap.js?v=1.2.2-5" async></script>
 </body>
 </html>

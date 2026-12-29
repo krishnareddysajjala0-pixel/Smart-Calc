@@ -164,6 +164,17 @@ class MainActivity : FlutterFragmentActivity() {
                         val audioPaths = call.argument<List<String>>("audioPaths") ?: emptyList()
                         result.success(shareNoteFileToWhatsApp(title, text, audioPaths))
                     }
+                    "shareAttachmentToWhatsApp" -> {
+                        val bytes = call.argument<ByteArray>("bytes")
+                        val filename = call.argument<String>("filename") ?: "smart_calc_note.png"
+                        val mimeType = call.argument<String>("mimeType") ?: "application/octet-stream"
+                        val text = call.argument<String>("text") ?: ""
+                        if (bytes != null) {
+                            result.success(shareBinaryToWhatsApp(bytes, filename, mimeType, text))
+                        } else {
+                            result.success("error")
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -762,6 +773,47 @@ class MainActivity : FlutterFragmentActivity() {
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     setPackage(pkg)
                 }
+            }
+            if (intent.resolveActivity(packageManager) != null) {
+                return try {
+                    startActivity(intent)
+                    "whatsapp"
+                } catch (_: Throwable) {
+                    "error"
+                }
+            }
+        }
+        return "not_installed"
+    }
+
+    private fun shareBinaryToWhatsApp(
+        bytes: ByteArray,
+        filename: String,
+        mimeType: String,
+        text: String,
+    ): String {
+        val safeName = filename.replace(Regex("[^a-zA-Z0-9._ -]"), "_").trim()
+            .ifEmpty { "smart_calc_export.bin" }
+        val uri: Uri
+        try {
+            val shareDir = File(cacheDir, "shared_notes").apply { mkdirs() }
+            val outFile = File(shareDir, safeName)
+            outFile.writeBytes(bytes)
+            uri = FileProvider.getUriForFile(this, "$packageName.note_file_provider", outFile)
+        } catch (_: Throwable) {
+            return "error"
+        }
+
+        val waPackages = listOf("com.whatsapp", "com.whatsapp.w4b")
+        for (pkg in waPackages) {
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = mimeType
+                putExtra(Intent.EXTRA_STREAM, uri)
+                if (text.isNotBlank()) {
+                    putExtra(Intent.EXTRA_TEXT, text)
+                }
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                setPackage(pkg)
             }
             if (intent.resolveActivity(packageManager) != null) {
                 return try {

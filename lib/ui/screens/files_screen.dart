@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../models/note_models.dart';
+import '../../services/note_export_service.dart';
 import '../../services/sound_haptic_service.dart';
 import '../../state/app_controller.dart';
 
@@ -322,43 +323,18 @@ class _FilesScreenState extends State<FilesScreen>
                         },
                         trailing: PopupMenuButton<String>(
                           onSelected: (act) async {
-                            if (act == 'whatsapp') {
-                              final formatted = file.content.trim().isNotEmpty
-                                  ? widget.controller.exportSavedFileText(file)
-                                  : file.title;
-                              final audioPaths = file.voiceMemos
-                                  .map((m) => m.filePath)
-                                  .toList();
-                              final status =
-                                  await SoundHapticService.shareFileToWhatsApp(
-                                title: file.title,
-                                text: formatted,
-                                audioPaths: audioPaths,
+                            if (act == 'share_png') {
+                              await _shareSavedFileAsFormat(
+                                file,
+                                NoteExportFormat.png,
                               );
-                              if (status != 'whatsapp') {
-                                if (mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        status == 'not_installed'
-                                            ? 'WhatsApp is not installed — opening share options'
-                                            : 'Could not open WhatsApp directly — opening share options',
-                                      ),
-                                    ),
-                                  );
-                                }
-                                await SharePlus.instance.share(
-                                  ShareParams(
-                                    text: formatted,
-                                    files: audioPaths.isNotEmpty
-                                        ? audioPaths
-                                            .map((p) => XFile(p))
-                                            .toList()
-                                        : null,
-                                    subject: file.title,
-                                  ),
-                                );
-                              }
+                            } else if (act == 'share_pdf') {
+                              await _shareSavedFileAsFormat(
+                                file,
+                                NoteExportFormat.pdf,
+                              );
+                            } else if (act == 'whatsapp') {
+                              await _handleSavedFileWhatsApp(file);
                             } else if (act == 'history') {
                               await _showVersionHistory(file);
                             } else if (act == 'rename') {
@@ -378,6 +354,36 @@ class _FilesScreenState extends State<FilesScreen>
                                   Expanded(
                                     child: Text(
                                       'Share to WhatsApp',
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: 'share_png',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.image_outlined, size: 18),
+                                  SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Share as Image (PNG)',
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: 'share_pdf',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.picture_as_pdf_outlined, size: 18),
+                                  SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Share as PDF',
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
@@ -434,6 +440,122 @@ class _FilesScreenState extends State<FilesScreen>
         );
       },
     );
+  }
+
+  Future<void> _handleSavedFileWhatsApp(SavedNoteFile file) async {
+    if (file.content.trim().isNotEmpty) {
+      final choice = await NoteExportService.pickWhatsAppShareFormat(
+        context,
+        title: file.title,
+        voiceMemoCount: file.voiceMemos.length,
+      );
+      if (!mounted || choice == null) return;
+      if (choice == WhatsAppShareFormat.png) {
+        await _shareSavedFileAsFormat(
+          file,
+          NoteExportFormat.png,
+          toWhatsApp: true,
+        );
+        return;
+      }
+      if (choice == WhatsAppShareFormat.pdf) {
+        await _shareSavedFileAsFormat(
+          file,
+          NoteExportFormat.pdf,
+          toWhatsApp: true,
+        );
+        return;
+      }
+    }
+
+    final formatted = file.content.trim().isNotEmpty
+        ? widget.controller.exportSavedFileText(file)
+        : file.title;
+    final audioPaths = file.voiceMemos.map((m) => m.filePath).toList();
+    final status = await SoundHapticService.shareFileToWhatsApp(
+      title: file.title,
+      text: formatted,
+      audioPaths: audioPaths,
+    );
+    if (status == 'whatsapp' || status == 'cancelled') return;
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            status == 'not_installed'
+                ? 'WhatsApp is not installed — opening share options'
+                : 'Could not open WhatsApp directly — opening share options',
+          ),
+        ),
+      );
+    }
+    await SharePlus.instance.share(
+      ShareParams(
+        text: formatted,
+        files: audioPaths.isNotEmpty
+            ? audioPaths.map((p) => XFile(p)).toList()
+            : null,
+        subject: file.title,
+      ),
+    );
+  }
+
+  Future<void> _shareSavedFileAsFormat(
+    SavedNoteFile file,
+    NoteExportFormat fmt, {
+    bool toWhatsApp = false,
+  }) async {
+    if (file.content.trim().isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Note has no text to export.')),
+        );
+      }
+      return;
+    }
+    final settings = widget.controller.settings;
+    final eval = widget.controller.calcEngine.evaluateSheet(
+      text: file.content,
+      settings: settings,
+      userConstants: widget.controller.userConstants,
+      userFunctions: widget.controller.userFunctions,
+    );
+    final label = fmt == NoteExportFormat.png ? 'image' : 'PDF';
+    try {
+      final status = await NoteExportService.exportAndShareNote(
+        format: fmt,
+        title: file.title,
+        noteText: file.content,
+        evalResult: eval,
+        settings: settings,
+        theme: settings.activeTheme(
+          MediaQuery.platformBrightnessOf(context) == Brightness.dark,
+        ),
+        calcEngine: widget.controller.calcEngine,
+        knownVars: eval.variables.keys.toSet(),
+        userConstants: widget.controller.userConstants,
+        userFunctions: widget.controller.userFunctions,
+        toWhatsApp: toWhatsApp,
+      );
+      if (!mounted) return;
+      final msg = NoteExportService.statusMessageFor(
+        status: status,
+        format: fmt,
+        title: file.title,
+        toWhatsApp: toWhatsApp,
+      );
+      if (msg != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(msg)),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Unable to export note as $label.')),
+        );
+      }
+    }
   }
 
   Widget _buildTrashTab() {

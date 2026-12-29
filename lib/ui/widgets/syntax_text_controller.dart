@@ -85,12 +85,15 @@ class SyntaxTextController extends TextEditingController {
             SyntaxTokenKind.variableOrRef => varColor,
             SyntaxTokenKind.keyword => kwColor,
           };
+          final isBaseBold = baseStyle.fontWeight == FontWeight.w700 ||
+              baseStyle.fontWeight == FontWeight.w800 ||
+              baseStyle.fontWeight == FontWeight.bold;
           children.add(TextSpan(
             text: line.substring(s.start, s.end),
             style: baseStyle.copyWith(
               color: color,
               fontWeight: s.kind == SyntaxTokenKind.keyword
-                  ? FontWeight.w600
+                  ? (isBaseBold ? FontWeight.w800 : FontWeight.w600)
                   : baseStyle.fontWeight,
             ),
           ));

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 /// No-op non-web stubs for browser-specific features.
 class WebCapabilities {
   WebCapabilities._();
@@ -10,6 +12,15 @@ class WebCapabilities {
 
   static Future<String> shareToWhatsApp(String title, String text) async =>
       'not_installed';
+
+  static Future<String> shareFileBytes({
+    required String filename,
+    required String mimeType,
+    required Uint8List bytes,
+    String title = '',
+    String text = '',
+  }) async =>
+      'unsupported';
 
   static bool isSpeechSupported() => false;
 

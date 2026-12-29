@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
+import 'dart:typed_data';
 
 @JS('SmartCalcWeb')
 external JSObject? get _smartCalcWeb;
@@ -39,6 +40,33 @@ class WebCapabilities {
         'shareToWhatsApp'.toJS,
         title.toJS,
         text.toJS,
+      );
+      final res = await promise.toDart;
+      return res.toDart;
+    } catch (_) {
+      return 'error';
+    }
+  }
+
+  static Future<String> shareFileBytes({
+    required String filename,
+    required String mimeType,
+    required Uint8List bytes,
+    String title = '',
+    String text = '',
+  }) async {
+    final api = _smartCalcWeb;
+    if (api == null) return 'error';
+    try {
+      final promise = api.callMethodVarArgs<JSPromise<JSString>>(
+        'shareFileBytes'.toJS,
+        [
+          filename.toJS,
+          mimeType.toJS,
+          bytes.toJS,
+          title.toJS,
+          text.toJS,
+        ],
       );
       final res = await promise.toDart;
       return res.toDart;

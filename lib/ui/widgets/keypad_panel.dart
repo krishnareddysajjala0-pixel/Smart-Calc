@@ -667,7 +667,53 @@ class _KeypadPanelState extends State<KeypadPanel> {
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
+              Builder(
+                builder: (_) {
+                  final isBold = widget.controller.settings.boldEditorText;
+                  return Tooltip(
+                    message: isBold
+                        ? 'Bold text on (tap for normal)'
+                        : 'Bold text while typing',
+                    child: InkWell(
+                      key: const Key('bold_text_toggle_btn'),
+                      onTap: () {
+                        unawaited(SoundHapticService.triggerKeyFeedback(
+                            widget.controller.settings));
+                        widget.controller.updateSettings(
+                          widget.controller.settings
+                              .copyWith(boldEditorText: !isBold),
+                        );
+                      },
+                      borderRadius: BorderRadius.circular(10),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 9, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: isBold
+                              ? Color(theme.keypadMenuColor)
+                              : (theme.isDark
+                                  ? const Color(0xFF1C1C1E)
+                                  : const Color(0xFFE3E3EA)),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          'B',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w900,
+                            color: isBold
+                                ? Colors.white
+                                : Color(theme.buttonText).withAlpha(210),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(width: 6),
               Expanded(
                 child: Align(
                   alignment: Alignment.centerRight,

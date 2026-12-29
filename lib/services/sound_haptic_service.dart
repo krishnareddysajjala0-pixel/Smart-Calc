@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
 import '../models/app_settings.dart';
 import 'web_capabilities.dart';
 
@@ -73,5 +74,54 @@ class SoundHapticService {
       }
     }
     return 'not_installed';
+  }
+
+  /// Shares or downloads a generated binary attachment (PNG image or PDF).
+  /// Returns `'shared'`, `'downloaded'`, `'whatsapp'`, `'cancelled'`, `'not_installed'`, or `'error'`.
+  static Future<String> shareAttachment({
+    required Uint8List bytes,
+    required String filename,
+    required String mimeType,
+    required String title,
+    String text = '',
+    bool toWhatsApp = false,
+  }) async {
+    if (kIsWeb) {
+      return WebCapabilities.shareFileBytes(
+        filename: filename,
+        mimeType: mimeType,
+        bytes: bytes,
+        title: title,
+        text: text,
+      );
+    }
+
+    if (toWhatsApp && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        final status = await _channel.invokeMethod<String>(
+          'shareAttachmentToWhatsApp',
+          {
+            'bytes': bytes,
+            'filename': filename,
+            'mimeType': mimeType,
+            'text': text,
+          },
+        );
+        if (status == 'whatsapp' || status == 'cancelled') {
+          return status!;
+        }
+      } catch (_) {}
+    }
+
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [XFile.fromData(bytes, mimeType: mimeType, name: filename)],
+        fileNameOverrides: [filename],
+        subject: title,
+        text: text.isNotEmpty ? text : null,
+        downloadFallbackEnabled: true,
+      ),
+    );
+    return toWhatsApp ? 'fallback_shared' : 'shared';
   }
 }

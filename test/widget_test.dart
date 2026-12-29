@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +8,7 @@ import 'package:krishcalc/main.dart';
 import 'package:krishcalc/models/app_settings.dart';
 import 'package:krishcalc/models/note_models.dart';
 import 'package:krishcalc/models/theme_presets.dart';
+import 'package:krishcalc/services/note_export_service.dart';
 import 'package:krishcalc/services/voice_number_normalizer.dart';
 import 'package:krishcalc/services/voice_service.dart';
 import 'package:krishcalc/state/app_controller.dart';
@@ -485,6 +487,11 @@ void main() {
     expect(find.text('Share to WhatsApp'), findsOneWidget);
     await tester.tap(find.text('Share to WhatsApp'));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('whatsapp_share_format_sheet')), findsOneWidget);
+    expect(find.text('Send as Image (PNG)'), findsOneWidget);
+    expect(find.text('Send as PDF'), findsOneWidget);
+    await tester.tap(find.text('Send as Text'));
+    await tester.pumpAndSettle();
     expect(waCalls.length, 1);
     expect(waCalls.first['text'].toString(), contains('Total: 275'));
     expect((waCalls.first['audioPaths'] as List), ['/tmp/voice_test.m4a']);
@@ -520,6 +527,11 @@ void main() {
     await tester.tap(find.byIcon(Icons.more_vert).first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Share to WhatsApp'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('whatsapp_share_format_sheet')), findsOneWidget);
+    expect(find.text('Send as Image (PNG)'), findsOneWidget);
+    expect(find.text('Send as PDF'), findsOneWidget);
+    await tester.tap(find.text('Send as Text'));
     await tester.pumpAndSettle();
     expect(waCalls.length, 2);
     expect(waCalls.last['title'], 'Voice Budget');
@@ -904,5 +916,278 @@ void main() {
       greaterThan(0.0),
     );
     expect(scrollable.controller!.offset, greaterThan(0.0));
+  });
+
+  testWidgets('Empty lines omit serial numbers without breaking sequence',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const KrishCalcApp());
+    await tester.pumpAndSettle();
+
+    final gutter = find.byKey(const Key('sheet_gutter_stack'));
+    Finder gutterNum(String n) =>
+        find.descendant(of: gutter, matching: find.text(n));
+
+    // Blank sheet on startup -> NO serial number '1' in gutter.
+    expect(gutterNum('1'), findsNothing);
+
+    // Trailing newline with empty line 2 -> only line 1 gets '1', NO '2' yet.
+    await tester.enterText(find.byType(TextField).first, '100\n');
+    await tester.pumpAndSettle();
+    expect(gutterNum('1'), findsOneWidget);
+    expect(gutterNum('2'), findsNothing);
+
+    // Blank middle spacer lines omit serial numbers while keeping sequence continuous (1, 2, 3...).
+    await tester.enterText(find.byType(TextField).first, '100\n   \n200');
+    await tester.pumpAndSettle();
+    expect(gutterNum('1'), findsOneWidget);
+    expect(gutterNum('2'), findsOneWidget);
+    expect(gutterNum('3'), findsNothing);
+
+    // Multi-gap note matches continuous serials 1, 2, 3, 4, 5.
+    await tester.enterText(
+      find.byType(TextField).first,
+      'a 5*500\nb 3*400\nc 4*250\n\nhrish\n\n\nddfg',
+    );
+    await tester.pumpAndSettle();
+    for (final n in ['1', '2', '3', '4', '5']) {
+      expect(gutterNum(n), findsOneWidget);
+    }
+    expect(gutterNum('6'), findsNothing);
+    expect(gutterNum('8'), findsNothing);
+  });
+
+  testWidgets('Bold text while typing toggles live from toolbar and Editor Settings',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const KrishCalcApp());
+    await tester.pumpAndSettle();
+
+    final boldBtn = find.byKey(const Key('bold_text_toggle_btn'));
+    expect(boldBtn, findsOneWidget);
+
+    var tf = tester.widget<TextField>(find.byType(TextField).first);
+    expect(tf.style?.fontWeight, isNull);
+
+    await tester.tap(boldBtn);
+    await tester.pumpAndSettle();
+
+    tf = tester.widget<TextField>(find.byType(TextField).first);
+    expect(tf.style?.fontWeight, FontWeight.w700);
+
+    // Check Editor Settings syncs the switch state
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Editor Settings'));
+    await tester.pumpAndSettle();
+
+    final boldSwitch = tester.widget<SwitchListTile>(
+      find.widgetWithText(SwitchListTile, 'Bold text while typing'),
+    );
+    expect(boldSwitch.value, isTrue);
+
+    // Verify JSON round-trip persistence
+    const sampleSettings = AppSettings(boldEditorText: true);
+    final restored = AppSettings.fromJson(sampleSettings.toJson());
+    expect(restored.boldEditorText, isTrue);
+  });
+
+  testWidgets('Android bold text + text scaling keeps 4-row wrapped lines and results aligned',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(
+      const MediaQuery(
+        data: MediaQueryData(
+          size: Size(360, 780),
+          boldText: true,
+          textScaler: TextScaler.linear(1.2),
+        ),
+        child: KrishCalcApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Smart Calc'), findsOneWidget);
+
+    const expr1 =
+        '1.5 + 2 + 3.8 + 4.4 + 3.8 + 4.67 + 2.6 + 2.7 + 4.7 + 2.6 + 3.6 + 4.9 + 5.04';
+    await tester.enterText(
+      find.byType(TextField).first,
+      '$expr1\n1832120 / 46.31\n1754980 / 46.31',
+    );
+    await tester.pumpAndSettle();
+
+    final gutter = find.byKey(const Key('sheet_gutter_stack'));
+    final line1Finder = find.descendant(of: gutter, matching: find.text('1'));
+    final line2Finder = find.descendant(of: gutter, matching: find.text('2'));
+    final line3Finder = find.descendant(of: gutter, matching: find.text('3'));
+
+    expect(line1Finder, findsOneWidget);
+    expect(line2Finder, findsOneWidget);
+    expect(line3Finder, findsOneWidget);
+    expect(find.text('46.31'), findsOneWidget);
+    expect(find.text('37,896.3506802'), findsOneWidget);
+
+    final y1 = tester.getTopLeft(line1Finder).dy;
+    final y2 = tester.getTopLeft(line2Finder).dy;
+    final y3 = tester.getTopLeft(line3Finder).dy;
+    final res3Y = tester.getTopLeft(find.text('37,896.3506802')).dy;
+
+    // Line 1 wraps across multiple rows, pushing '2' cleanly below all wrapped rows.
+    expect(y2 - y1, greaterThan(70.0));
+    expect(y3 - y2, greaterThan(20.0));
+    // Line 3 result stays aligned on the same row as serial number '3'.
+    expect((res3Y - y3).abs(), lessThan(8.0));
+  });
+
+  testWidgets('NoteExportService builds valid PNG/PDF and Export sheet shows Image & PDF options',
+      (WidgetTester tester) async {
+    List<int> decodePackBitsRle(Uint8List bytes) {
+      final out = <int>[];
+      int i = 0;
+      while (i < bytes.length) {
+        final hdr = bytes[i++];
+        if (hdr == 128) break;
+        if (hdr < 128) {
+          final cnt = hdr + 1;
+          out.addAll(bytes.sublist(i, i + cnt));
+          i += cnt;
+        } else {
+          final rep = 257 - hdr;
+          final val = bytes[i++];
+          for (int r = 0; r < rep; r++) {
+            out.add(val);
+          }
+        }
+      }
+      return out;
+    }
+
+    // 1. PackBits RLE encode/decode round-trip check
+    final rawSample = Uint8List.fromList([
+      255, 255, 255, 255, 255, 10, 20, 30, 40, 0, 0, 0, 0, 200,
+    ]);
+    final encoded = NoteExportService.packBitsRleEncode(rawSample);
+    expect(Uint8List.fromList(decodePackBitsRle(encoded)), rawSample);
+
+    // 2. Render PNG and multi-page-capable PDF via real raster binding (runAsync)
+    final engine = CalcEngine(CurrencyConverterEngine());
+    const settings = AppSettings();
+    const noteText = '100 + 25\n\n200 * 2';
+    final eval = engine.evaluateSheet(text: noteText, settings: settings);
+
+    late Uint8List pngBytes;
+    late Uint8List pdfBytes;
+    await tester.runAsync(() async {
+      pngBytes = await NoteExportService.renderNoteAsPngBytes(
+        title: 'Test Budget',
+        noteText: noteText,
+        evalResult: eval,
+        settings: settings,
+        theme: CalcThemePresets.iosTitanium,
+        calcEngine: engine,
+      );
+      pdfBytes = await NoteExportService.renderNoteAsPdfBytes(
+        title: 'Test Budget',
+        noteText: noteText,
+        evalResult: eval,
+        settings: settings,
+        calcEngine: engine,
+      );
+    });
+    expect(pngBytes.length, greaterThan(500));
+    expect(pngBytes.sublist(0, 8), [137, 80, 78, 71, 13, 10, 26, 10]);
+
+    final pdfHeader = latin1.decode(pdfBytes.sublist(0, 8));
+    final pdfTail = latin1.decode(pdfBytes.sublist(pdfBytes.length - 8));
+    final pdfAscii = latin1.decode(pdfBytes);
+    expect(pdfHeader, startsWith('%PDF-1.4'));
+    expect(pdfTail, contains('%%EOF'));
+    expect(pdfAscii, contains('/Filter /RunLengthDecode'));
+
+    // Verify PDF Grand Total card renders directly below the table (y ~ 335..415)
+    // and NOT at the bottom of the 1403px A4 page (y ~ 1220..1340).
+    final rleMarker = pdfAscii.indexOf('/Filter /RunLengthDecode');
+    expect(rleMarker, isNonNegative);
+    const streamMarker = '>>\nstream\n';
+    final streamStart =
+        pdfAscii.indexOf(streamMarker, rleMarker) + streamMarker.length;
+    final streamEnd = pdfAscii.indexOf('\nendstream', streamStart);
+    final rgb = decodePackBitsRle(pdfBytes.sublist(streamStart, streamEnd));
+    expect(rgb.length, 992 * 1403 * 3);
+    int tintedRowsInRange(int yStart, int yEnd) {
+      int count = 0;
+      for (int y = yStart; y <= yEnd; y++) {
+        int tintedPx = 0;
+        for (int x = 80; x < 910; x += 4) {
+          final off = (y * 992 + x) * 3;
+          final r = rgb[off];
+          final b = rgb[off + 2];
+          if (r >= 235 && r - b >= 14) {
+            tintedPx++;
+          }
+        }
+        if (tintedPx > 150) count++;
+      }
+      return count;
+    }
+
+    expect(tintedRowsInRange(325, 440), greaterThan(35));
+    expect(tintedRowsInRange(1220, 1340), 0);
+
+    // 3. Export menu UI shows Share as Image (PNG) and Share as PDF
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const KrishCalcApp());
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField).first, '100 + 50');
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Export'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Share as Image (PNG)'), findsOneWidget);
+    expect(find.text('Share as PDF'), findsOneWidget);
+    expect(find.byTooltip('Share Image to WhatsApp'), findsOneWidget);
+    expect(find.byTooltip('Share PDF to WhatsApp'), findsOneWidget);
+
+    // 4. Tapping 'Share to WhatsApp' presents Text, Image (PNG), and PDF options
+    await tester.tap(find.text('Share to WhatsApp'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('whatsapp_share_format_sheet')), findsOneWidget);
+    expect(find.text('Send as Text'), findsOneWidget);
+    expect(find.text('Send as Image (PNG)'), findsOneWidget);
+    expect(find.text('Send as PDF'), findsOneWidget);
   });
 }

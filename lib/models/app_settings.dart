@@ -116,6 +116,7 @@ class AppSettings {
   final bool showRuledLine;
   final bool caretRowHighlighting;
   final bool insertSmartSpaces;
+  final bool boldEditorText;
 
   // Keypad Settings
   final KeyArrangement keyArrangement;
@@ -176,6 +177,7 @@ class AppSettings {
     this.showRuledLine = false,
     this.caretRowHighlighting = true,
     this.insertSmartSpaces = true,
+    this.boldEditorText = false,
     this.keyArrangement = KeyArrangement.calculator,
     this.buttonTextSize = KeypadButtonSize.medium,
     this.vibrateOnTouch = true,
@@ -238,6 +240,7 @@ class AppSettings {
     bool? showRuledLine,
     bool? caretRowHighlighting,
     bool? insertSmartSpaces,
+    bool? boldEditorText,
     KeyArrangement? keyArrangement,
     KeypadButtonSize? buttonTextSize,
     bool? vibrateOnTouch,
@@ -288,6 +291,7 @@ class AppSettings {
       showRuledLine: showRuledLine ?? this.showRuledLine,
       caretRowHighlighting: caretRowHighlighting ?? this.caretRowHighlighting,
       insertSmartSpaces: insertSmartSpaces ?? this.insertSmartSpaces,
+      boldEditorText: boldEditorText ?? this.boldEditorText,
       keyArrangement: keyArrangement ?? this.keyArrangement,
       buttonTextSize: buttonTextSize ?? this.buttonTextSize,
       vibrateOnTouch: vibrateOnTouch ?? this.vibrateOnTouch,
@@ -344,6 +348,7 @@ class AppSettings {
         'showRuledLine': showRuledLine,
         'caretRowHighlighting': caretRowHighlighting,
         'insertSmartSpaces': insertSmartSpaces,
+        'boldEditorText': boldEditorText,
         'keyArrangement': keyArrangement.index,
         'buttonTextSize': buttonTextSize.index,
         'vibrateOnTouch': vibrateOnTouch,
@@ -409,6 +414,7 @@ class AppSettings {
       showRuledLine: json['showRuledLine'] as bool? ?? false,
       caretRowHighlighting: json['caretRowHighlighting'] as bool? ?? true,
       insertSmartSpaces: json['insertSmartSpaces'] as bool? ?? true,
+      boldEditorText: json['boldEditorText'] as bool? ?? false,
       keyArrangement: enumVal(KeyArrangement.values, json['keyArrangement'],
           KeyArrangement.calculator),
       buttonTextSize: enumVal(KeypadButtonSize.values, json['buttonTextSize'],

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../engine/calc_engine.dart';
@@ -9,6 +10,7 @@ import '../../models/keypad_models.dart';
 import '../../models/note_models.dart';
 import '../../models/theme_presets.dart';
 import '../../services/floating_service.dart';
+import '../../services/note_export_service.dart';
 import '../../services/sound_haptic_service.dart';
 import '../../state/app_controller.dart';
 import 'widgets/floating_overlay_card.dart';
@@ -31,6 +33,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  final GlobalKey _editorFieldKey = GlobalKey();
   final FocusNode _editorFocus = FocusNode();
   final ScrollController _sheetScrollCtrl = ScrollController();
   late SyntaxTextController _editorCtrl;
@@ -41,6 +44,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   int _lastCaretLine = 0;
   bool _pendingScrollCaretIntoView = false;
   int _scrollRequestToken = 0;
+  String _verifiedMetricsKey = '';
+  String _syncedMetricsKey = '';
+  List<double> _syncedLineTops = const [];
+  List<double> _syncedLineHeights = const [];
 
   @override
   void initState() {
@@ -132,6 +139,114 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
     walk(root, baseStyle);
     return lines;
+  }
+
+  static RenderEditable? _findRenderEditable(RenderObject? root) {
+    if (root == null) return null;
+    if (root is RenderEditable) return root;
+    RenderEditable? found;
+    root.visitChildren((child) {
+      found ??= _findRenderEditable(child);
+    });
+    return found;
+  }
+
+  static double _maxListDiff(List<double> a, List<double> b) {
+    if (a.length != b.length) return double.infinity;
+    double maxDiff = 0.0;
+    for (int i = 0; i < a.length; i++) {
+      final d = (a[i] - b[i]).abs();
+      if (d > maxDiff) maxDiff = d;
+    }
+    return maxDiff;
+  }
+
+  void _scheduleRenderEditableSync(
+    String metricsKey,
+    List<String> lines,
+    double fallbackLineHeight,
+    List<double> estimatedTops,
+    List<double> estimatedHeights,
+  ) {
+    if (_verifiedMetricsKey == metricsKey) return;
+    _verifiedMetricsKey = metricsKey;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final re = _findRenderEditable(_editorFieldKey.currentContext?.findRenderObject());
+      if (re == null || !re.attached || !re.hasSize) return;
+      final textLen = _editorCtrl.text.length;
+      final rowH = math.max(fallbackLineHeight, re.preferredLineHeight);
+      final measuredTops = <double>[];
+      final measuredHeights = <double>[];
+      int offset = 0;
+
+      for (int i = 0; i < lines.length; i++) {
+        final line = lines[i];
+        final start = offset.clamp(0, textLen);
+        final end = (offset + line.length).clamp(0, textLen);
+        double top;
+        double height = rowH;
+
+        if (end > start) {
+          final boxes = re.getBoxesForSelection(
+            TextSelection(baseOffset: start, extentOffset: end),
+          );
+          if (boxes.isNotEmpty) {
+            double minTop = boxes.first.top;
+            double maxBottom = boxes.first.bottom;
+            for (final b in boxes) {
+              if (b.top < minTop) minTop = b.top;
+              if (b.bottom > maxBottom) maxBottom = b.bottom;
+            }
+            top = 10.0 + minTop;
+            height = math.max(rowH, maxBottom - minTop);
+          } else {
+            final pts = re.getEndpointsForSelection(
+              TextSelection.collapsed(offset: start),
+            );
+            top = pts.isNotEmpty
+                ? 10.0 + pts.first.point.dy - rowH
+                : (i == 0 ? 10.0 : measuredTops[i - 1] + measuredHeights[i - 1]);
+          }
+        } else {
+          final pts = re.getEndpointsForSelection(
+            TextSelection.collapsed(offset: start),
+          );
+          top = pts.isNotEmpty
+              ? 10.0 + pts.first.point.dy - rowH
+              : (i == 0 ? 10.0 : measuredTops[i - 1] + measuredHeights[i - 1]);
+        }
+
+        measuredTops.add(top);
+        measuredHeights.add(height);
+        offset += line.length + 1;
+      }
+
+      if (measuredTops.isEmpty) return;
+      final baseShift = measuredTops.first - 10.0;
+      if (baseShift.abs() > 0.1) {
+        for (int i = 0; i < measuredTops.length; i++) {
+          measuredTops[i] -= baseShift;
+        }
+      }
+      // Guarantee monotonic spacing between consecutive logical lines.
+      for (int i = 0; i < measuredTops.length - 1; i++) {
+        final spanH = measuredTops[i + 1] - measuredTops[i];
+        if (spanH >= rowH - 0.5) {
+          measuredHeights[i] = math.max(rowH, spanH);
+        }
+      }
+
+      if (_maxListDiff(measuredTops, estimatedTops) > 0.6 ||
+          _maxListDiff(measuredHeights, estimatedHeights) > 0.6) {
+        setState(() {
+          _syncedMetricsKey = metricsKey;
+          _syncedLineTops = measuredTops;
+          _syncedLineHeights = measuredHeights;
+          _pendingScrollCaretIntoView = true;
+        });
+      }
+    });
   }
 
   void _scheduleScrollCaretIntoView(
@@ -616,6 +731,64 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _shareCurrentNoteAsFormat(
+    NoteExportFormat format, {
+    bool toWhatsApp = false,
+  }) async {
+    final hasText = widget.controller.currentText.trim().isNotEmpty;
+    if (!hasText) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Enter calculations or notes before sharing.'),
+          ),
+        );
+      }
+      return;
+    }
+
+    final title = widget.controller.currentFile?.title ?? 'Smart Calc Note';
+    final settings = widget.controller.settings;
+    final theme = settings.activeTheme(
+      MediaQuery.platformBrightnessOf(context) == Brightness.dark,
+    );
+    final label = format == NoteExportFormat.png ? 'image' : 'PDF';
+
+    try {
+      final status = await NoteExportService.exportAndShareNote(
+        format: format,
+        title: title,
+        noteText: widget.controller.currentText,
+        evalResult: widget.controller.evalResult,
+        settings: settings,
+        theme: theme,
+        calcEngine: widget.controller.calcEngine,
+        knownVars: widget.controller.evalResult.variables.keys.toSet(),
+        userConstants: widget.controller.userConstants,
+        userFunctions: widget.controller.userFunctions,
+        toWhatsApp: toWhatsApp,
+      );
+      if (!mounted) return;
+      final msg = NoteExportService.statusMessageFor(
+        status: status,
+        format: format,
+        title: title,
+        toWhatsApp: toWhatsApp,
+      );
+      if (msg != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(msg)),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Unable to export note as $label.')),
+        );
+      }
+    }
+  }
+
   void _showVoiceSnackBar(String message, {bool permanentlyDenied = false}) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -911,15 +1084,94 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 leading:
                     const Icon(Icons.chat_rounded, color: Color(0xFF25D366)),
                 title: const Text('Share to WhatsApp'),
-                subtitle: Text(memos.isNotEmpty
-                    ? 'Send note file & ${memos.length} voice recording(s)'
-                    : 'Send note file & results to WhatsApp'),
+                subtitle: Text(
+                  widget.controller.currentText.trim().isNotEmpty
+                      ? (memos.isNotEmpty
+                          ? 'Choose Text, Image (PNG), PDF & ${memos.length} voice clip(s)'
+                          : 'Choose Text, Image (PNG), or PDF')
+                      : 'Send ${memos.length} voice recording(s) to WhatsApp',
+                ),
                 onTap: () async {
+                  final hasText =
+                      widget.controller.currentText.trim().isNotEmpty;
+                  final title =
+                      widget.controller.currentFile?.title ?? 'Smart Calc Note';
                   Navigator.of(ctx).pop();
-                  await _shareCurrentNoteToWhatsApp();
+                  if (!hasText) {
+                    await _shareCurrentNoteToWhatsApp();
+                    return;
+                  }
+                  final choice =
+                      await NoteExportService.pickWhatsAppShareFormat(
+                    context,
+                    title: title,
+                    voiceMemoCount: memos.length,
+                  );
+                  if (!mounted || choice == null) return;
+                  switch (choice) {
+                    case WhatsAppShareFormat.text:
+                      await _shareCurrentNoteToWhatsApp();
+                      break;
+                    case WhatsAppShareFormat.png:
+                      await _shareCurrentNoteAsFormat(
+                        NoteExportFormat.png,
+                        toWhatsApp: true,
+                      );
+                      break;
+                    case WhatsAppShareFormat.pdf:
+                      await _shareCurrentNoteAsFormat(
+                        NoteExportFormat.pdf,
+                        toWhatsApp: true,
+                      );
+                      break;
+                  }
                 },
               ),
               if (widget.controller.currentText.trim().isNotEmpty) ...[
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.image_outlined),
+                  title: const Text('Share as Image (PNG)'),
+                  subtitle: const Text('Share sheet with calculations & totals'),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.chat_rounded,
+                        color: Color(0xFF25D366)),
+                    tooltip: 'Share Image to WhatsApp',
+                    onPressed: () async {
+                      Navigator.of(ctx).pop();
+                      await _shareCurrentNoteAsFormat(
+                        NoteExportFormat.png,
+                        toWhatsApp: true,
+                      );
+                    },
+                  ),
+                  onTap: () async {
+                    Navigator.of(ctx).pop();
+                    await _shareCurrentNoteAsFormat(NoteExportFormat.png);
+                  },
+                ),
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.picture_as_pdf_outlined),
+                  title: const Text('Share as PDF'),
+                  subtitle: const Text('Share printable A4 PDF document'),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.chat_rounded,
+                        color: Color(0xFF25D366)),
+                    tooltip: 'Share PDF to WhatsApp',
+                    onPressed: () async {
+                      Navigator.of(ctx).pop();
+                      await _shareCurrentNoteAsFormat(
+                        NoteExportFormat.pdf,
+                        toWhatsApp: true,
+                      );
+                    },
+                  ),
+                  onTap: () async {
+                    Navigator.of(ctx).pop();
+                    await _shareCurrentNoteAsFormat(NoteExportFormat.pdf);
+                  },
+                ),
                 if (kIsWeb)
                   ListTile(
                     dense: true,
@@ -1093,6 +1345,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   color: Color(theme.buttonBorder).withAlpha(180),
                 ),
               ),
+              titleSpacing: 0,
               leading: IconButton(
                 icon: const Icon(Icons.menu),
                 onPressed: () => _scaffoldKey.currentState?.openDrawer(),
@@ -1121,21 +1374,36 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      titleText,
-                      overflow: settings.ellipsizeLongFilename
-                          ? TextOverflow.ellipsis
-                          : TextOverflow.clip,
-                      style: TextStyle(
-                        color: Color(theme.actionBarText),
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.3,
-                      ),
-                    ),
-                  ),
                   const SizedBox(width: 7),
+                  Flexible(
+                    child: (titleText == 'Smart Calc' || titleText.length <= 14)
+                        ? FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              titleText,
+                              maxLines: 1,
+                              style: TextStyle(
+                                color: Color(theme.actionBarText),
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.3,
+                              ),
+                            ),
+                          )
+                        : Text(
+                            titleText,
+                            maxLines: 1,
+                            overflow: settings.ellipsizeLongFilename
+                                ? TextOverflow.ellipsis
+                                : TextOverflow.clip,
+                            style: TextStyle(
+                              color: Color(theme.actionBarText),
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.3,
+                            ),
+                          ),
+                  ),
+                  const SizedBox(width: 6),
                   Tooltip(
                     message: 'Items on current line',
                     child: Container(
@@ -1166,6 +1434,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 IconButton(
                   icon: Icon(Icons.add_circle_outline,
                       color: Color(theme.actionBarText)),
+                  padding: const EdgeInsets.all(6),
+                  constraints:
+                      const BoxConstraints(minWidth: 38, minHeight: 38),
                   tooltip: 'New File',
                   onPressed: () async {
                     await widget.controller.newFile();
@@ -1180,14 +1451,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 IconButton(
                   key: const Key('appbar_save_button'),
                   icon: Icon(Icons.save_rounded, color: saveIconColor),
+                  padding: const EdgeInsets.all(6),
+                  constraints:
+                      const BoxConstraints(minWidth: 38, minHeight: 38),
                   tooltip: 'Save / Files',
                   onPressed: _showSaveDialog,
                 ),
                 IconButton(
                   icon: const Icon(Icons.settings_outlined),
+                  padding: const EdgeInsets.all(6),
+                  constraints:
+                      const BoxConstraints(minWidth: 38, minHeight: 38),
                   tooltip: 'Settings',
                   onPressed: _openSettingsScreen,
                 ),
+                const SizedBox(width: 4),
               ],
             )
           : null,
@@ -1311,12 +1589,39 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     SheetEvalResult eval,
     String? fontFam,
   ) {
-    final textStyle = TextStyle(
+    final themeData = Theme.of(context);
+    final defaultFieldStyle = themeData.useMaterial3
+        ? themeData.textTheme.bodyLarge
+        : themeData.textTheme.titleMedium;
+    final isBoldText =
+        settings.boldEditorText || MediaQuery.boldTextOf(context);
+    final fieldTextStyle = TextStyle(
       fontSize: settings.textSize,
       fontFamily: fontFam,
+      fontWeight: isBoldText ? FontWeight.w700 : null,
       height: 1.4,
+      letterSpacing: 0.0,
       color: Color(theme.editorText),
     );
+    var effectiveTextStyle =
+        (defaultFieldStyle ?? const TextStyle()).merge(fieldTextStyle);
+    final letterSpacingOverride =
+        MediaQuery.maybeLetterSpacingOverrideOf(context);
+    final wordSpacingOverride = MediaQuery.maybeWordSpacingOverrideOf(context);
+    final lineHeightOverride =
+        MediaQuery.maybeLineHeightScaleFactorOverrideOf(context);
+    if (letterSpacingOverride != null ||
+        wordSpacingOverride != null ||
+        lineHeightOverride != null) {
+      effectiveTextStyle = effectiveTextStyle.copyWith(
+        letterSpacing:
+            letterSpacingOverride ?? effectiveTextStyle.letterSpacing,
+        wordSpacing: wordSpacingOverride ?? effectiveTextStyle.wordSpacing,
+        height: lineHeightOverride != null
+            ? (effectiveTextStyle.height ?? 1.4) * lineHeightOverride
+            : effectiveTextStyle.height,
+      );
+    }
     final strutStyle = StrutStyle(
       fontSize: settings.textSize,
       fontFamily: fontFam,
@@ -1325,7 +1630,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
     final textScaler = MediaQuery.textScalerOf(context);
     final singleLineTp = TextPainter(
-      text: TextSpan(text: ' ', style: textStyle),
+      text: TextSpan(text: ' ', style: effectiveTextStyle),
       strutStyle: strutStyle,
       textScaler: textScaler,
       textDirection: TextDirection.ltr,
@@ -1370,17 +1675,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   final editorInnerW = math.max(40.0, editorColW - 23.0);
                   final styledRootSpan = _editorCtrl.buildTextSpan(
                     context: context,
-                    style: textStyle,
+                    style: effectiveTextStyle,
                     withComposing: false,
                   );
                   final lineSpans = _splitTextSpanByNewline(
                     styledRootSpan,
-                    textStyle,
+                    effectiveTextStyle,
                   );
 
                   // Compute exact top offset & height of each logical line using TextPainter
-                  final lineHeights = <double>[];
-                  final lineTops = <double>[];
+                  var lineHeights = <double>[];
+                  var lineTops = <double>[];
                   double curY = 10.0; // matches top padding of TextField
 
                   for (int i = 0; i < rawLines.length; i++) {
@@ -1391,10 +1696,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       final spanForLine =
                           i < lineSpans.length && lineSpans[i].isNotEmpty
                               ? TextSpan(
-                                  style: textStyle,
+                                  style: effectiveTextStyle,
                                   children: lineSpans[i],
                                 )
-                              : TextSpan(text: lineText, style: textStyle);
+                              : TextSpan(
+                                  text: lineText,
+                                  style: effectiveTextStyle,
+                                );
                       final tp = TextPainter(
                         text: spanForLine,
                         strutStyle: strutStyle,
@@ -1405,6 +1713,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     }
                     lineHeights.add(h);
                     curY += h;
+                  }
+
+                  final metricsKey =
+                      '${_editorCtrl.text}|${editorColW.toStringAsFixed(2)}|${effectiveTextStyle.fontSize}|${effectiveTextStyle.fontWeight}|${effectiveTextStyle.letterSpacing}|${textScaler.scale(100).toStringAsFixed(2)}|${settings.fontFamily}';
+                  if (_syncedMetricsKey == metricsKey &&
+                      _syncedLineTops.length == rawLines.length &&
+                      _syncedLineHeights.length == rawLines.length) {
+                    lineTops = List<double>.from(_syncedLineTops);
+                    lineHeights = List<double>.from(_syncedLineHeights);
+                    curY = lineTops.last + lineHeights.last;
+                  } else {
+                    _scheduleRenderEditableSync(
+                      metricsKey,
+                      rawLines,
+                      singleLineHeight,
+                      lineTops,
+                      lineHeights,
+                    );
                   }
                   _scheduleScrollCaretIntoView(
                     lineTops,
@@ -1442,46 +1768,70 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 color: Color(theme.lineNoBg).withAlpha(
                                     settings.caretRowHighlighting ? 225 : 255),
                                 child: Stack(
+                                  key: const Key('sheet_gutter_stack'),
                                   children: [
-                                    // Dynamic serial numbers: show ONLY active lines (1..rawLines.length);
-                                    // advancing to a new line reveals the next serial number automatically.
-                                    for (int i = 0; i < rawLines.length; i++)
-                                      Positioned(
-                                        top: lineTops[i],
-                                        left: 4,
-                                        right: 4,
-                                        height: singleLineHeight,
-                                        child: InkWell(
-                                          borderRadius: BorderRadius.circular(8),
-                                          onTap: () => _insertTextAtCursor(
-                                              '${settings.lineRefSymbol}${i + 1}'),
-                                          child: Container(
-                                            alignment: Alignment.center,
-                                            decoration: (i == caretLine &&
-                                                    settings.caretRowHighlighting)
-                                                ? BoxDecoration(
-                                                    color: Color(theme.keypadMenuColor)
-                                                        .withAlpha(28),
-                                                    borderRadius:
-                                                        BorderRadius.circular(8),
-                                                  )
-                                                : null,
-                                            child: Text(
-                                              '${i + 1}',
-                                              style: TextStyle(
-                                                fontSize: settings.lineNoTextSize - 1,
-                                                fontFamily: fontFam,
-                                                fontWeight: i == caretLine
-                                                    ? FontWeight.w700
-                                                    : FontWeight.w500,
-                                                color: i == caretLine
-                                                    ? Color(theme.keypadMenuColor)
-                                                    : Color(theme.lineNoText),
+                                    // Continuous serial numbers across non-empty lines;
+                                    // empty lines stay blank without breaking the sequence.
+                                    ...() {
+                                      final widgets = <Widget>[];
+                                      int serialSeq = 0;
+                                      for (int i = 0; i < rawLines.length; i++) {
+                                        if (i >= lineTops.length ||
+                                            rawLines[i].trim().isEmpty) {
+                                          continue;
+                                        }
+                                        serialSeq++;
+                                        final displayNo = serialSeq;
+                                        final physicalNo = i + 1;
+                                        widgets.add(
+                                          Positioned(
+                                            top: lineTops[i],
+                                            left: 4,
+                                            right: 4,
+                                            height: singleLineHeight,
+                                            child: InkWell(
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                              onTap: () => _insertTextAtCursor(
+                                                  '${settings.lineRefSymbol}$physicalNo'),
+                                              child: Container(
+                                                alignment: Alignment.center,
+                                                decoration: (i == caretLine &&
+                                                        settings
+                                                            .caretRowHighlighting)
+                                                    ? BoxDecoration(
+                                                        color: Color(theme
+                                                                .keypadMenuColor)
+                                                            .withAlpha(28),
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(8),
+                                                      )
+                                                    : null,
+                                                child: Text(
+                                                  '$displayNo',
+                                                  style: TextStyle(
+                                                    fontSize:
+                                                        settings.lineNoTextSize -
+                                                            1,
+                                                    fontFamily: fontFam,
+                                                    fontWeight: i == caretLine
+                                                        ? FontWeight.w700
+                                                        : FontWeight.w500,
+                                                    color: i == caretLine
+                                                        ? Color(theme
+                                                            .keypadMenuColor)
+                                                        : Color(
+                                                            theme.lineNoText),
+                                                  ),
+                                                ),
                                               ),
                                             ),
                                           ),
-                                        ),
-                                      ),
+                                        );
+                                      }
+                                      return widgets;
+                                    }(),
                                   ],
                                 ),
                               ),
@@ -1496,6 +1846,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               width: editorColW,
                               height: sheetHeight,
                               child: TextField(
+                                key: _editorFieldKey,
                                 controller: _editorCtrl,
                                 focusNode: _editorFocus,
                                 autofocus: kIsWeb &&
@@ -1521,7 +1872,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 },
                                 onEditingComplete: () {},
                                 onSubmitted: (_) => _insertTextAtCursor('\n'),
-                                style: textStyle,
+                                style: fieldTextStyle,
                                 strutStyle: strutStyle,
                                 cursorColor: Color(theme.keypadMenuColor),
                                 decoration: const InputDecoration(
@@ -1590,45 +1941,84 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                           },
                                           child: Padding(
                                             padding: const EdgeInsets.symmetric(
-                                                horizontal: 10),
+                                                horizontal: 6),
                                             child: Align(
                                               alignment: settings.resultAlignment ==
                                                       ResultAlignment.left
                                                   ? Alignment.topLeft
                                                   : Alignment.topRight,
-                                              child: Text(
-                                                eval.lines[i].formattedResult,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                  fontSize: settings.resultTextSize,
-                                                  fontFamily: fontFam,
-                                                  height: 1.4,
-                                                  fontFeatures: const [
-                                                    FontFeature.tabularFigures()
-                                                  ],
-                                                  fontWeight: eval
-                                                              .lines[i].isSubtotal ||
-                                                          eval.lines[i]
-                                                              .isTotalKeyword
-                                                      ? FontWeight.w700
-                                                      : FontWeight.w500,
-                                                  color: (eval.lines[i].value ?? 0) < 0
-                                                      ? Color(
-                                                          theme.editorNegativeText)
-                                                      : ((eval.lines[i].isSubtotal ||
-                                                              eval.lines[i]
-                                                                  .isTotalKeyword)
-                                                          ? Color(
-                                                              theme.keypadMenuColor)
-                                                          : (eval.lines[i]
-                                                                  .isIntermediate
-                                                              ? Color(theme
-                                                                      .editorText)
-                                                                  .withAlpha(160)
-                                                              : Color(theme
-                                                                  .editorText))),
-                                                ),
+                                              child: Builder(
+                                                builder: (context) {
+                                                  final r = eval.lines[i];
+                                                  final baseStyle = TextStyle(
+                                                    fontSize:
+                                                        settings.resultTextSize,
+                                                    fontFamily: fontFam,
+                                                    height: 1.4,
+                                                    fontFeatures: const [
+                                                      FontFeature
+                                                          .tabularFigures()
+                                                    ],
+                                                    fontWeight: r.isSubtotal ||
+                                                            r.isTotalKeyword
+                                                        ? (isBoldText
+                                                            ? FontWeight.w800
+                                                            : FontWeight.w700)
+                                                        : (isBoldText
+                                                            ? FontWeight.w700
+                                                            : FontWeight.w500),
+                                                    color: (r.value ?? 0) < 0
+                                                        ? Color(theme
+                                                            .editorNegativeText)
+                                                        : ((r.isSubtotal ||
+                                                                r
+                                                                    .isTotalKeyword)
+                                                            ? Color(theme
+                                                                .keypadMenuColor)
+                                                            : (r.isIntermediate
+                                                                ? Color(theme
+                                                                        .editorText)
+                                                                    .withAlpha(
+                                                                        160)
+                                                                : Color(theme
+                                                                    .editorText))),
+                                                  );
+                                                  final availW = math.max(
+                                                      24.0, resultsColW - 12.0);
+                                                  final tp = TextPainter(
+                                                    text: TextSpan(
+                                                      text: r.formattedResult,
+                                                      style: baseStyle,
+                                                    ),
+                                                    textScaler: textScaler,
+                                                    textDirection:
+                                                        TextDirection.ltr,
+                                                  )..layout();
+                                                  double fitSize =
+                                                      settings.resultTextSize;
+                                                  if (tp.width > availW &&
+                                                      tp.width > 0) {
+                                                    fitSize = (settings
+                                                                .resultTextSize *
+                                                            (availW / tp.width))
+                                                        .clamp(
+                                                            10.0,
+                                                            settings
+                                                                .resultTextSize);
+                                                  }
+                                                  return Text(
+                                                    r.formattedResult,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: fitSize !=
+                                                            settings
+                                                                .resultTextSize
+                                                        ? baseStyle.copyWith(
+                                                            fontSize: fitSize)
+                                                        : baseStyle,
+                                                  );
+                                                },
                                               ),
                                             ),
                                           ),
