@@ -52,13 +52,13 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('49.9'), findsOneWidget);
-    expect(find.text('48.8'), findsOneWidget);
-    expect(find.text('49'), findsOneWidget);
-    expect(find.text('Total: 147.7'), findsOneWidget);
+    expect(find.text('₹49.9'), findsOneWidget);
+    expect(find.text('₹48.8'), findsOneWidget);
+    expect(find.text('₹49'), findsOneWidget);
+    expect(find.text('Total: ₹147.7'), findsOneWidget);
 
     // Tap Total to open ResultDetailDialog
-    await tester.tap(find.text('Total: 147.7'));
+    await tester.tap(find.text('Total: ₹147.7'));
     await tester.pumpAndSettle();
     expect(find.byType(ResultDetailDialog), findsOneWidget);
     expect(find.textContaining('Decimal'), findsOneWidget);
@@ -457,7 +457,7 @@ void main() {
     final editorTf = tester.widget<TextField>(find.byType(TextField).first);
     expect(editorTf.controller?.text, '200 + 50 ');
     expect(editorTf.controller?.selection.baseOffset, '200 + 50 '.length);
-    expect(find.text('Total: 250'), findsOneWidget);
+    expect(find.text('Total: ₹250'), findsOneWidget);
     expect(tester.widget<Text>(badgeText).data, '2');
 
     // User immediately types another value (+ 25) -> live count increases to '3'
@@ -465,7 +465,7 @@ void main() {
     await tester.tap(find.descendant(of: find.byType(KeypadPanel), matching: find.text('2')));
     await tester.tap(find.descendant(of: find.byType(KeypadPanel), matching: find.text('5')));
     await tester.pumpAndSettle();
-    expect(find.text('Total: 275'), findsOneWidget);
+    expect(find.text('Total: ₹275'), findsOneWidget);
     expect(tester.widget<Text>(badgeText).data, '3');
 
     // Tap Record -> starts audio recording, then tap Save in recording banner
@@ -494,7 +494,7 @@ void main() {
     await tester.tap(find.text('Send as Text'));
     await tester.pumpAndSettle();
     expect(waCalls.length, 1);
-    expect(waCalls.first['text'].toString(), contains('Total: 275'));
+    expect(waCalls.first['text'].toString(), contains('Total: ₹275'));
     expect((waCalls.first['audioPaths'] as List), ['/tmp/voice_test.m4a']);
 
     // Save note -> indicates voice recording is included, and reopens with both text + audio
@@ -516,7 +516,7 @@ void main() {
     await tester.tap(find.byTooltip('New File'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('voice_memos_strip')), findsNothing);
-    expect(find.text('Total: 0'), findsOneWidget);
+    expect(find.text('Total: ₹0'), findsOneWidget);
     expect(tester.widget<Text>(badgeText).data, '0');
 
     // Open Files & History -> Share to WhatsApp from saved file popup menu, then open file
@@ -540,7 +540,7 @@ void main() {
     await tester.tap(find.text('Voice Budget'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Total: 275'), findsOneWidget);
+    expect(find.text('Total: ₹275'), findsOneWidget);
     expect(find.text('Voice 1 • 0:04'), findsOneWidget);
     expect(tester.widget<Text>(badgeText).data, '3');
   });
@@ -781,7 +781,7 @@ void main() {
 
     expect(find.text('Smart Calc'), findsOneWidget);
     expect(find.byKey(const Key('line_item_count_badge')), findsOneWidget);
-    expect(find.text('Total: 0'), findsOneWidget);
+    expect(find.text('Total: ₹0'), findsOneWidget);
     final scaffoldRect = tester.getRect(find.byType(Scaffold).first);
     expect(scaffoldRect.width, lessThanOrEqualTo(1002.0));
   });
@@ -1047,15 +1047,15 @@ void main() {
     expect(line1Finder, findsOneWidget);
     expect(line2Finder, findsOneWidget);
     expect(line3Finder, findsOneWidget);
-    expect(find.text('46.31'), findsOneWidget);
-    expect(find.text('39,562.08'), findsOneWidget);
-    expect(find.text('37,896.35'), findsOneWidget);
-    expect(find.text('Total: 77,504.74'), findsOneWidget);
+    expect(find.text('₹46.31'), findsOneWidget);
+    expect(find.text('₹39,562.08'), findsOneWidget);
+    expect(find.text('₹37,896.35'), findsOneWidget);
+    expect(find.text('Total: ₹77,504.74'), findsOneWidget);
 
     final y1 = tester.getTopLeft(line1Finder).dy;
     final y2 = tester.getTopLeft(line2Finder).dy;
     final y3 = tester.getTopLeft(line3Finder).dy;
-    final res3Y = tester.getTopLeft(find.text('37,896.35')).dy;
+    final res3Y = tester.getTopLeft(find.text('₹37,896.35')).dy;
 
     // Line 1 wraps across multiple rows, pushing '2' cleanly below all wrapped rows.
     expect(y2 - y1, greaterThan(70.0));
@@ -1203,5 +1203,236 @@ void main() {
     expect(find.text('Send as Text'), findsOneWidget);
     expect(find.text('Send as Image (PNG)'), findsOneWidget);
     expect(find.text('Send as PDF'), findsOneWidget);
+
+    // 5. Selecting Image opens Export Print Preview sheet with header & date options
+    await tester.tap(find.text('Send as Image (PNG)'));
+    await tester.pump();
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+    });
+    await tester.pump();
+
+    expect(find.byKey(const Key('export_preview_sheet')), findsOneWidget);
+    expect(find.byKey(const Key('export_header_title_field')), findsOneWidget);
+    expect(find.byKey(const Key('export_include_date_chip')), findsOneWidget);
+    expect(find.byKey(const Key('export_preview_share_btn')), findsOneWidget);
+    expect(find.byKey(const Key('export_preview_whatsapp_btn')), findsOneWidget);
+    expect(find.byType(Image), findsWidgets);
+  });
+
+  testWidgets('Indian number format, toolbar Undo/Redo, Total long-press copy, and Result Copy',
+      (WidgetTester tester) async {
+    expect(
+      CalcEngine.formatNumber(
+        1234567.89,
+        const AppSettings(
+          resultDisplayFormat: ResultDisplayFormat.indianCommaDot,
+          displayCurrencyCode: 'INR',
+        ),
+      ),
+      '₹12,34,567.89',
+    );
+    expect(
+      CalcEngine.formatNumber(
+        100000,
+        const AppSettings(
+          resultDisplayFormat: ResultDisplayFormat.indianCommaDot,
+          displayCurrencyCode: '',
+        ),
+      ),
+      '1,00,000',
+    );
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const KrishCalcApp());
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField).first, '100');
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: find.byType(KeypadPanel), matching: find.text('+')));
+    await tester.tap(find.descendant(of: find.byType(KeypadPanel), matching: find.text('5')));
+    await tester.tap(find.descendant(of: find.byType(KeypadPanel), matching: find.text('0')));
+    await tester.pumpAndSettle();
+    expect(find.text('Total: ₹150'), findsOneWidget);
+
+    // Undo reverts last edit cleanly; Redo restores it
+    await tester.tap(find.byKey(const Key('toolbar_undo_btn')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('toolbar_undo_btn')));
+    await tester.tap(find.byKey(const Key('toolbar_undo_btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('Total: ₹150'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('toolbar_redo_btn')));
+    await tester.tap(find.byKey(const Key('toolbar_redo_btn')));
+    await tester.tap(find.byKey(const Key('toolbar_redo_btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('Total: ₹150'), findsOneWidget);
+
+    // Long-press Total pill copies total with confirmation SnackBar
+    await tester.longPress(find.byKey(const Key('toolbar_total_pill')));
+    await tester.pumpAndSettle();
+    expect(find.text('Copied Total: ₹150'), findsOneWidget);
+
+    // Tap Total pill opens ResultDetailDialog with Copy Total button
+    await tester.tap(find.byKey(const Key('toolbar_total_pill')));
+    await tester.pumpAndSettle();
+    expect(find.text('Copy Total'), findsOneWidget);
+  });
+
+  testWidgets('Top currency symbol defaults to Rupee and changes symbol + number format across currencies',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const KrishCalcApp());
+    await tester.pumpAndSettle();
+
+    final chip = find.byKey(const Key('appbar_currency_chip'));
+    expect(chip, findsOneWidget);
+    expect(find.descendant(of: chip, matching: find.text('₹')), findsOneWidget);
+    expect(find.text('Smart Calc'), findsOneWidget);
+
+    // Default INR displays Indian number grouping with ₹ prefix
+    await tester.enterText(find.byType(TextField).first, '1234567.89');
+    await tester.pumpAndSettle();
+    expect(find.text('₹12,34,567.89'), findsOneWidget);
+    expect(find.text('Total: ₹12,34,567.89'), findsOneWidget);
+
+    // Open currency selector -> pick USD -> switches to $ + Western grouping
+    await tester.tap(chip);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('currency_picker_sheet')), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('currency_search_field')), 'USD');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('currency_option_USD')));
+    await tester.pumpAndSettle();
+
+    expect(find.descendant(of: chip, matching: find.text('\$')), findsOneWidget);
+    expect(find.text('\$1,234,567.89'), findsOneWidget);
+    expect(find.text('Total: \$1,234,567.89'), findsOneWidget);
+
+    // Switch to EUR -> switches to € + European dot-comma grouping
+    await tester.tap(chip);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('currency_search_field')), 'EUR');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('currency_option_EUR')));
+    await tester.pumpAndSettle();
+
+    expect(find.descendant(of: chip, matching: find.text('€')), findsOneWidget);
+    expect(find.text('€1.234.567,89'), findsOneWidget);
+    expect(find.text('Total: €1.234.567,89'), findsOneWidget);
+  });
+
+  testWidgets('Saved Files supports search, pin to top, Total previews, and voice language chip',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    const voiceChannel = MethodChannel('com.krish.calc/voice');
+    String? requestedLocale;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(voiceChannel, (MethodCall call) async {
+      if (call.method == 'startVoiceTyping') {
+        final args = (call.arguments as Map?) ?? {};
+        requestedLocale = args['localeId'] as String?;
+        return {'started': true, 'mode': 'inline'};
+      }
+      return true;
+    });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(voiceChannel, null);
+    });
+
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const KrishCalcApp());
+    await tester.pumpAndSettle();
+
+    // Test in-banner voice language chip while listening
+    await tester.tap(find.byKey(const Key('voice_typing_button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('voice_lang_chip')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('voice_lang_chip')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hindi (हिन्दी)'));
+    await tester.pumpAndSettle();
+    expect(requestedLocale, 'hi-IN');
+    expect(find.text('HI'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    // Save two notes -> verify Total previews, Pin-to-top sorting, and Search
+    Future<void> saveNote(String title, String body) async {
+      await tester.tap(find.byTooltip('New File'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, body);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Save / Files'));
+      await tester.pumpAndSettle();
+      final dlgField = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(dlgField, title);
+      await tester.tap(find.text('SAVE'));
+      await tester.pumpAndSettle();
+    }
+
+    await saveNote('Groceries', '100 + 50');
+    await saveNote('Rent', '5000');
+
+    await tester.tap(find.byTooltip('New File'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Save / Files'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('BROWSE FILES'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Total: ₹150'), findsOneWidget);
+    expect(find.text('Total: ₹5,000'), findsOneWidget);
+    // Before pinning, newer 'Rent' is above older 'Groceries'.
+    expect(
+      tester.getTopLeft(find.text('Rent')).dy,
+      lessThan(tester.getTopLeft(find.text('Groceries')).dy),
+    );
+
+    // Pin 'Groceries' -> moves above 'Rent'.
+    final groceriesTile = find.ancestor(
+      of: find.text('Groceries'),
+      matching: find.byType(ListTile),
+    );
+    await tester.tap(find.descendant(
+      of: groceriesTile,
+      matching: find.byIcon(Icons.push_pin_outlined),
+    ));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.text('Groceries')).dy,
+      lessThan(tester.getTopLeft(find.text('Rent')).dy),
+    );
+
+    // Search filters saved files cleanly
+    await tester.enterText(find.byKey(const Key('files_search_field')), 'Grocer');
+    await tester.pumpAndSettle();
+    expect(find.text('Groceries'), findsOneWidget);
+    expect(find.text('Rent'), findsNothing);
   });
 }

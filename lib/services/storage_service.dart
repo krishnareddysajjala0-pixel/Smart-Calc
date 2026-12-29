@@ -41,6 +41,7 @@ class StorageSnapshot {
 class StorageService {
   static const _kSettings = 'krishcalc_settings_v1';
   static const _kDecimalsMigrated2dpV3 = 'krishcalc_decimals_2dp_v3';
+  static const _kCurrencyDefaultInrV4 = 'krishcalc_currency_inr_v4';
   static const _kKeypads = 'krishcalc_keypads_v1';
   static const _kKeypadsMigratedDeleteTopV2 = 'krishcalc_keypads_delete_top_v2';
   static const _kFolders = 'krishcalc_folders_v1';
@@ -72,6 +73,24 @@ class StorageService {
       if (settingsRaw != null && settings.decimalPlaces == 7) {
         settings = settings.copyWith(decimalPlaces: 2);
         await prefs.setString(_kSettings, json.encode(settings.toJson()));
+      }
+    }
+    if (!(prefs.getBool(_kCurrencyDefaultInrV4) ?? false)) {
+      await prefs.setBool(_kCurrencyDefaultInrV4, true);
+      if (settingsRaw != null) {
+        bool hasExplicitCurrency = false;
+        try {
+          final decoded = json.decode(settingsRaw) as Map<String, dynamic>;
+          hasExplicitCurrency = decoded.containsKey('displayCurrencyCode');
+        } catch (_) {}
+        if (!hasExplicitCurrency &&
+            settings.resultDisplayFormat == ResultDisplayFormat.commaDot) {
+          settings = settings.copyWith(
+            displayCurrencyCode: 'INR',
+            resultDisplayFormat: ResultDisplayFormat.indianCommaDot,
+          );
+          await prefs.setString(_kSettings, json.encode(settings.toJson()));
+        }
       }
     }
 

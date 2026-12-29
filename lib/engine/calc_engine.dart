@@ -69,12 +69,14 @@ class _EvalVal {
   final Decimal? decVal;
   final bool isPercent;
   final int? lineRefNumber;
+  final String? overrideCurrencySymbol;
 
   const _EvalVal(
     this.numVal, {
     this.decVal,
     this.isPercent = false,
     this.lineRefNumber,
+    this.overrideCurrencySymbol,
   });
 
   Decimal get asDecimal =>
@@ -377,6 +379,7 @@ class CalcEngine {
         evalVal.numVal,
         settings,
         dec: settings.highPrecision ? evalVal.decVal : null,
+        overrideCurrencySymbol: evalVal.overrideCurrencySymbol,
       );
 
       lineValues.add(evalVal.numVal);
@@ -583,12 +586,18 @@ class CalcEngine {
       if (lhsVal != null) {
         final unitRes = UnitConverterEngine.convert(lhsVal.numVal, fromTok, toTok);
         if (unitRes != null) {
-          return _EvalVal(unitRes);
+          return _EvalVal(unitRes, overrideCurrencySymbol: '');
         }
         if (settings.useCurrencyConverter) {
           final currRes = currencyEngine.convert(lhsVal.numVal, fromTok, toTok);
           if (currRes != null) {
-            return _EvalVal(currRes);
+            final toCode = currencyEngine.resolveCode(toTok);
+            return _EvalVal(
+              currRes,
+              overrideCurrencySymbol: toCode != null
+                  ? CurrencyConverterEngine.symbolForCode(toCode)
+                  : '',
+            );
           }
         }
       }
@@ -617,7 +626,13 @@ class CalcEngine {
       if (amtVal != null) {
         final currRes = currencyEngine.convert(amtVal.numVal, sym, toTok);
         if (currRes != null) {
-          return _EvalVal(currRes);
+          final toCode = currencyEngine.resolveCode(toTok);
+          return _EvalVal(
+            currRes,
+            overrideCurrencySymbol: toCode != null
+                ? CurrencyConverterEngine.symbolForCode(toCode)
+                : '',
+          );
         }
       }
     }
@@ -1186,6 +1201,8 @@ class CalcEngine {
     int? overrideDecimals,
     RoundingBehavior? overrideRounding,
     bool? overrideFixed,
+    String? overrideCurrencySymbol,
+    bool includeCurrency = true,
   }) {
     if (value.isNaN || value.isInfinite) return '';
     if (value == -0.0) value = 0.0;
@@ -1206,7 +1223,11 @@ class CalcEngine {
     }
     if (raw == '-0') raw = '0';
 
-    return _applyGroupingAndSeparators(raw, settings.resultDisplayFormat);
+    final grouped = _applyGroupingAndSeparators(raw, settings.resultDisplayFormat);
+    if (!includeCurrency) return grouped;
+    final sym = overrideCurrencySymbol ??
+        CurrencyConverterEngine.symbolForCode(settings.displayCurrencyCode);
+    return CurrencyConverterEngine.formatWithSymbol(grouped, sym);
   }
 
   static double _roundDouble(
@@ -1265,6 +1286,7 @@ class CalcEngine {
     final String decSep;
     switch (fmt) {
       case ResultDisplayFormat.commaDot:
+      case ResultDisplayFormat.indianCommaDot:
         groupSep = ',';
         decSep = '.';
       case ResultDisplayFormat.thinSpaceDot:
@@ -1283,16 +1305,28 @@ class CalcEngine {
 
     String groupedInt = intPart;
     if (groupSep.isNotEmpty && intPart.length > 3) {
-      final sb = StringBuffer();
-      int count = 0;
-      for (int i = intPart.length - 1; i >= 0; i--) {
-        sb.write(intPart[i]);
-        count++;
-        if (count % 3 == 0 && i > 0) {
-          sb.write(groupSep);
+      if (fmt == ResultDisplayFormat.indianCommaDot) {
+        final last3 = intPart.substring(intPart.length - 3);
+        var rest = intPart.substring(0, intPart.length - 3);
+        final groups = <String>[last3];
+        while (rest.length > 2) {
+          groups.insert(0, rest.substring(rest.length - 2));
+          rest = rest.substring(0, rest.length - 2);
         }
+        if (rest.isNotEmpty) groups.insert(0, rest);
+        groupedInt = groups.join(groupSep);
+      } else {
+        final sb = StringBuffer();
+        int count = 0;
+        for (int i = intPart.length - 1; i >= 0; i--) {
+          sb.write(intPart[i]);
+          count++;
+          if (count % 3 == 0 && i > 0) {
+            sb.write(groupSep);
+          }
+        }
+        groupedInt = sb.toString().split('').reversed.join();
       }
-      groupedInt = sb.toString().split('').reversed.join();
     }
 
     final res = fracPart.isEmpty ? groupedInt : '$groupedInt$decSep$fracPart';

@@ -83,7 +83,7 @@ class AppController extends ChangeNotifier {
     lines: const [],
     total: 0,
     highPrecTotal: calcEngine.evaluateSheet(text: '', settings: _settings).highPrecTotal,
-    formattedTotal: '0',
+    formattedTotal: '₹0',
     variables: const {},
   );
   SheetEvalResult get evalResult => _evalResult;
@@ -516,6 +516,15 @@ class AppController extends ChangeNotifier {
     final idx = _files.indexWhere((f) => f.id == id);
     if (idx != -1) {
       _files[idx] = _files[idx].copyWith(title: newTitle);
+      await _storage.saveFiles(_files);
+      notifyListeners();
+    }
+  }
+
+  Future<void> togglePinFile(String id) async {
+    final idx = _files.indexWhere((f) => f.id == id);
+    if (idx != -1) {
+      _files[idx] = _files[idx].copyWith(isPinned: !_files[idx].isPinned);
       await _storage.saveFiles(_files);
       notifyListeners();
     }

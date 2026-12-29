@@ -44,16 +44,16 @@ class ResultDetailDialog extends StatelessWidget {
     final taxIncludedDiff = taxIncludedVal - value;
 
     final taxExcludedVal = taxFactor == 0 ? value : value / taxFactor;
-    final taxExcludedRounded = double.tryParse(
-          CalcEngine.formatNumber(
-            taxExcludedVal,
-            settings,
-            overrideDecimals: settings.taxDecimalPlaces,
-            overrideRounding: settings.taxRoundingBehavior,
-            overrideFixed: settings.taxDecimalPlaces > 0,
-          ).replaceAll(RegExp(r'[^0-9.\-]'), ''),
-        ) ??
-        taxExcludedVal;
+    final plainExcluded = CalcEngine.formatNumber(
+      taxExcludedVal,
+      settings.copyWith(resultDisplayFormat: ResultDisplayFormat.plainDot),
+      overrideDecimals: settings.taxDecimalPlaces,
+      overrideRounding: settings.taxRoundingBehavior,
+      overrideFixed: settings.taxDecimalPlaces > 0,
+      includeCurrency: false,
+    );
+    final taxExcludedRounded =
+        double.tryParse(plainExcluded) ?? taxExcludedVal;
     final taxExcludedDiff = value - taxExcludedRounded;
 
     final taxIncStr = CalcEngine.formatNumber(
@@ -116,6 +116,11 @@ class ResultDetailDialog extends StatelessWidget {
                   ),
                 ),
               ),
+              Icon(
+                Icons.copy_rounded,
+                size: 15,
+                color: labelColor.withAlpha(150),
+              ),
             ],
           ),
         ),
@@ -176,11 +181,24 @@ class ResultDetailDialog extends StatelessWidget {
               row('Tax included', '$taxIncStr ($taxIncDiffStr)', taxIncStr),
             if (cfg.showTaxExcluded)
               row('Tax excluded', '$taxExcStr ($taxExcDiffStr)', taxExcStr),
-            const SizedBox(height: 6),
+            const SizedBox(height: 10),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton.icon(
+                  onPressed: () => _copy(context, decimalStr),
+                  icon: const Icon(Icons.copy_rounded, size: 16),
+                  label: Text(
+                    lineNumber != null ? 'Copy Result' : 'Copy Total',
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 2),
             Text(
               lineNumber != null
-                  ? 'Tap result to copy • Tap Line $lineNumber to insert reference'
-                  : 'Tap any result to copy to clipboard',
+                  ? 'Tap any row to copy • Tap Line $lineNumber to insert reference'
+                  : 'Tap any row to copy to clipboard',
               style: TextStyle(
                 fontSize: 11.5,
                 color: isDark ? Colors.white54 : Colors.grey.shade600,

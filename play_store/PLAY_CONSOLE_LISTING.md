@@ -3,7 +3,7 @@
 ## 1. App Identity & Versioning
 - **App Name:** `Smart Calc` (10 / 30 chars)
 - **Package / Application ID:** `com.krish.calc`
-- **Version:** `1.2.2+5` (`versionCode = 5`, `versionName = "1.2.2"` in `pubspec.yaml`)
+- **Version:** `1.2.3+6` (`versionCode = 6`, `versionName = "1.2.3"` in `pubspec.yaml`)
 - **SDK Targets:** `compileSdk = 36`, `targetSdk = 36`, `minSdk = 24` (satisfies Google Play API 35+ target requirement)
 - **Release Signing:** Configured via `android/key.properties` -> `android/app/smart-calc-upload.jks` (`alias: upload`, 2048-bit RSA, valid until 2054; both excluded from Git via `android/.gitignore`).
   - **Upload Key SHA-1:** `D7:3B:1F:F8:CF:49:6E:7D:2B:5C:74:83:0A:DF:C9:F0:D8:A3:5C:C8`
@@ -63,12 +63,12 @@ Output path when run on an unrestricted build host / CI runner:
 
 ---
 
-## 6. Release Notes (`v1.2.2`, `versionCode = 5`) — Ready to Paste (≤ 500 chars)
+## 6. Release Notes (`v1.2.3`, `versionCode = 6`) — Ready to Paste (≤ 500 chars)
 ```xml
 <en-US>
-• Fixed serial number & result alignment on Android phones with Bold Text or custom display fonts.
-• Empty lines stay unnumbered while keeping serial numbers sequential (1, 2, 3...) without gaps.
-• Default calculations round to 2 decimal places; added Bold text toggle while typing (toolbar "B").
-• Added Image (PNG) & A4 PDF export (Grand Total below table), plus Text/Image/PDF in Share to WhatsApp.
+• Added top bar currency selector (defaults to ₹ INR) with auto regional number formatting across 160+ currencies.
+• Added toolbar Undo/Redo, Bold ("B") toggle, long-press Total copy & quick Result copy.
+• Default calculations round to 2 decimals; added PNG/PDF Print Preview & WhatsApp Image/PDF share.
+• Added Saved Files search, Pin to top & Total previews, plus voice language switcher.
 </en-US>
 ```

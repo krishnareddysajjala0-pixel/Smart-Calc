@@ -10,6 +10,7 @@ import '../../models/keypad_models.dart';
 import '../../models/note_models.dart';
 import '../../models/theme_presets.dart';
 import '../../services/sound_haptic_service.dart';
+import '../../services/voice_service.dart';
 import '../../state/app_controller.dart';
 
 class KeypadPanel extends StatefulWidget {
@@ -23,6 +24,10 @@ class KeypadPanel extends StatefulWidget {
   final VoidCallback onSwitchToAbc;
   final VoidCallback onToggleHideKeypad;
   final VoidCallback onTapTotal;
+  final VoidCallback? onLongPressTotal;
+  final VoidCallback? onUndo;
+  final VoidCallback? onRedo;
+  final ValueChanged<String>? onSelectVoiceLocale;
   final VoidCallback onOpenCustomizeLists;
   final VoidCallback? onTapVoiceTyping;
   final VoidCallback? onTapRecordAudio;
@@ -40,6 +45,10 @@ class KeypadPanel extends StatefulWidget {
     required this.onSwitchToAbc,
     required this.onToggleHideKeypad,
     required this.onTapTotal,
+    this.onLongPressTotal,
+    this.onUndo,
+    this.onRedo,
+    this.onSelectVoiceLocale,
     required this.onOpenCustomizeLists,
     this.onTapVoiceTyping,
     this.onTapRecordAudio,
@@ -435,6 +444,68 @@ class _KeypadPanelState extends State<KeypadPanel> {
                     ),
                   ),
                   const SizedBox(width: 6),
+                  if (!isRecording) ...[
+                    PopupMenuButton<String>(
+                      key: const Key('voice_lang_chip'),
+                      tooltip: 'Switch voice language',
+                      initialValue: widget.controller.settings.voiceLocaleId,
+                      onSelected: (loc) =>
+                          widget.onSelectVoiceLocale?.call(loc),
+                      itemBuilder: (_) => [
+                        for (final opt in VoiceLocaleOption.curated)
+                          PopupMenuItem(
+                            value: opt.localeId,
+                            child: Row(
+                              children: [
+                                Expanded(child: Text(opt.label)),
+                                Text(
+                                  opt.shortCode,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 7, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: Color(theme.keypadMenuColor)
+                              .withAlpha(theme.isDark ? 65 : 34),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: Color(theme.keypadMenuColor).withAlpha(110),
+                            width: 0.8,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.translate_rounded,
+                              size: 12,
+                              color: theme.readableAccent,
+                            ),
+                            const SizedBox(width: 3),
+                            Text(
+                              VoiceLocaleOption.byLocaleId(
+                                widget.controller.settings.voiceLocaleId,
+                              ).shortCode,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                color: theme.readableAccent,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                  ],
                   InkWell(
                     onTap: widget.onCancelVoiceAction,
                     borderRadius: BorderRadius.circular(8),
@@ -480,278 +551,372 @@ class _KeypadPanelState extends State<KeypadPanel> {
               ),
             ),
           ),
-        // Premium iOS Segmented Mode Strip (123 | ABC | Hide | Mic | Record | Total Capsule)
+        // Premium iOS Segmented Mode Strip (123 | ABC | Hide | Undo | Redo | Mic | Record | Bold | Total)
         Container(
           height: 46,
           color: Color(theme.frameColor),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           child: Row(
             children: [
-              Container(
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  color: theme.isDark
-                      ? const Color(0xFF1C1C1E)
-                      : const Color(0xFFE3E3EA),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    GestureDetector(
-                      onTap: widget.onSwitchTo123,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 4),
-                        decoration: !widget.isTextKeyboardMode
-                            ? BoxDecoration(
-                                color: theme.isDark
-                                    ? const Color(0xFF3A3A3E)
-                                    : Colors.white,
-                                borderRadius: BorderRadius.circular(9),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withAlpha(22),
-                                    blurRadius: 4,
-                                    offset: const Offset(0, 1),
-                                  ),
-                                ],
-                              )
-                            : null,
-                        child: Text(
-                          '123',
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: !widget.isTextKeyboardMode
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                            color: !widget.isTextKeyboardMode
-                                ? Color(theme.keypadMenuColor)
-                                : Color(theme.buttonText).withAlpha(180),
-                          ),
-                        ),
-                      ),
-                    ),
-                    GestureDetector(
-                      onTap: () {
-                        widget.onSwitchToAbc();
-                        if (!systemImeVisible && !_showInAppAbcPad) {
-                          _imeCheckTimer?.cancel();
-                          _imeCheckTimer =
-                              Timer(const Duration(milliseconds: 350), () {
-                            if (!mounted || !widget.isTextKeyboardMode) return;
-                            if (_rawSystemImeBottom(context) < 60) {
-                              setState(() => _showInAppAbcPad = true);
-                            }
-                          });
-                        }
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 4),
-                        decoration: widget.isTextKeyboardMode
-                            ? BoxDecoration(
-                                color: theme.isDark
-                                    ? const Color(0xFF3A3A3E)
-                                    : Colors.white,
-                                borderRadius: BorderRadius.circular(9),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withAlpha(22),
-                                    blurRadius: 4,
-                                    offset: const Offset(0, 1),
-                                  ),
-                                ],
-                              )
-                            : null,
-                        child: Text(
-                          'ABC',
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: widget.isTextKeyboardMode
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                            color: widget.isTextKeyboardMode
-                                ? Color(theme.keypadMenuColor)
-                                : Color(theme.buttonText).withAlpha(180),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 6),
-              InkWell(
-                onTap: widget.isTextKeyboardMode
-                    ? () => setState(() => _showInAppAbcPad = !_showInAppAbcPad)
-                    : widget.onToggleHideKeypad,
-                onLongPress: () => _showQuickPageJumpMenu(pages),
-                borderRadius: BorderRadius.circular(10),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: theme.isDark
-                        ? const Color(0xFF1C1C1E)
-                        : const Color(0xFFE3E3EA),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(
-                    (widget.isTextKeyboardMode
-                            ? (showAbcFallback || systemImeVisible)
-                            : widget.showKeypad)
-                        ? Icons.keyboard_hide
-                        : Icons.keyboard_alt_outlined,
-                    size: _menuIconSize - 2,
-                    color: Color(theme.keypadMenuColor),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Tooltip(
-                message: isListening ? 'Stop voice typing' : 'Voice Typing',
-                child: InkWell(
-                  key: const Key('voice_typing_button'),
-                  onTap: widget.onTapVoiceTyping,
-                  borderRadius: BorderRadius.circular(10),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 160),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: isListening
-                          ? Color(theme.keypadMenuColor)
-                          : (theme.isDark
-                              ? const Color(0xFF1C1C1E)
-                              : const Color(0xFFE3E3EA)),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(
-                      isListening ? Icons.mic_rounded : Icons.mic_none_rounded,
-                      size: _menuIconSize - 2,
-                      color: isListening ? Colors.white : theme.readableAccent,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Tooltip(
-                message: isRecording
-                    ? 'Stop & save voice recording'
-                    : 'Record voice note',
-                child: InkWell(
-                  key: const Key('voice_record_button'),
-                  onTap: widget.onTapRecordAudio,
-                  borderRadius: BorderRadius.circular(10),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 160),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: isRecording
-                          ? const Color(0xFFFF3B30)
-                          : (theme.isDark
-                              ? const Color(0xFF1C1C1E)
-                              : const Color(0xFFE3E3EA)),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(
-                      isRecording
-                          ? Icons.stop_rounded
-                          : Icons.fiber_manual_record_rounded,
-                      size: _menuIconSize - 2,
-                      color:
-                          isRecording ? Colors.white : const Color(0xFFFF3B30),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Builder(
-                builder: (_) {
-                  final isBold = widget.controller.settings.boldEditorText;
-                  return Tooltip(
-                    message: isBold
-                        ? 'Bold text on (tap for normal)'
-                        : 'Bold text while typing',
-                    child: InkWell(
-                      key: const Key('bold_text_toggle_btn'),
-                      onTap: () {
-                        unawaited(SoundHapticService.triggerKeyFeedback(
-                            widget.controller.settings));
-                        widget.controller.updateSettings(
-                          widget.controller.settings
-                              .copyWith(boldEditorText: !isBold),
-                        );
-                      },
-                      borderRadius: BorderRadius.circular(10),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 160),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 9, vertical: 4),
+              Flexible(
+                flex: 3,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(2.5),
                         decoration: BoxDecoration(
-                          color: isBold
-                              ? Color(theme.keypadMenuColor)
-                              : (theme.isDark
-                                  ? const Color(0xFF1C1C1E)
-                                  : const Color(0xFFE3E3EA)),
-                          borderRadius: BorderRadius.circular(10),
+                          color: theme.isDark
+                              ? const Color(0xFF1C1C1E)
+                              : const Color(0xFFE3E3EA),
+                          borderRadius: BorderRadius.circular(11),
                         ),
-                        child: Text(
-                          'B',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w900,
-                            color: isBold
-                                ? Colors.white
-                                : Color(theme.buttonText).withAlpha(210),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            GestureDetector(
+                              onTap: widget.onSwitchTo123,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 4),
+                                decoration: !widget.isTextKeyboardMode
+                                    ? BoxDecoration(
+                                        color: theme.isDark
+                                            ? const Color(0xFF3A3A3E)
+                                            : Colors.white,
+                                        borderRadius: BorderRadius.circular(8.5),
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: Colors.black.withAlpha(22),
+                                            blurRadius: 4,
+                                            offset: const Offset(0, 1),
+                                          ),
+                                        ],
+                                      )
+                                    : null,
+                                child: Text(
+                                  '123',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: !widget.isTextKeyboardMode
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    color: !widget.isTextKeyboardMode
+                                        ? Color(theme.keypadMenuColor)
+                                        : Color(theme.buttonText).withAlpha(180),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            GestureDetector(
+                              onTap: () {
+                                widget.onSwitchToAbc();
+                                if (!systemImeVisible && !_showInAppAbcPad) {
+                                  _imeCheckTimer?.cancel();
+                                  _imeCheckTimer = Timer(
+                                      const Duration(milliseconds: 350), () {
+                                    if (!mounted ||
+                                        !widget.isTextKeyboardMode) {
+                                      return;
+                                    }
+                                    if (_rawSystemImeBottom(context) < 60) {
+                                      setState(() => _showInAppAbcPad = true);
+                                    }
+                                  });
+                                }
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 4),
+                                decoration: widget.isTextKeyboardMode
+                                    ? BoxDecoration(
+                                        color: theme.isDark
+                                            ? const Color(0xFF3A3A3E)
+                                            : Colors.white,
+                                        borderRadius: BorderRadius.circular(8.5),
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: Colors.black.withAlpha(22),
+                                            blurRadius: 4,
+                                            offset: const Offset(0, 1),
+                                          ),
+                                        ],
+                                      )
+                                    : null,
+                                child: Text(
+                                  'ABC',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: widget.isTextKeyboardMode
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    color: widget.isTextKeyboardMode
+                                        ? Color(theme.keypadMenuColor)
+                                        : Color(theme.buttonText).withAlpha(180),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      InkWell(
+                        onTap: widget.isTextKeyboardMode
+                            ? () => setState(
+                                () => _showInAppAbcPad = !_showInAppAbcPad)
+                            : widget.onToggleHideKeypad,
+                        onLongPress: () => _showQuickPageJumpMenu(pages),
+                        borderRadius: BorderRadius.circular(10),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: theme.isDark
+                                ? const Color(0xFF1C1C1E)
+                                : const Color(0xFFE3E3EA),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(
+                            (widget.isTextKeyboardMode
+                                    ? (showAbcFallback || systemImeVisible)
+                                    : widget.showKeypad)
+                                ? Icons.keyboard_hide
+                                : Icons.keyboard_alt_outlined,
+                            size: _menuIconSize - 3,
+                            color: Color(theme.keypadMenuColor),
                           ),
                         ),
                       ),
-                    ),
-                  );
-                },
+                      const SizedBox(width: 4),
+                      Tooltip(
+                        message: 'Undo',
+                        child: InkWell(
+                          key: const Key('toolbar_undo_btn'),
+                          onTap: widget.controller.canUndo
+                              ? () {
+                                  unawaited(SoundHapticService.triggerKeyFeedback(
+                                      widget.controller.settings));
+                                  widget.onUndo?.call();
+                                }
+                              : null,
+                          borderRadius: BorderRadius.circular(10),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: theme.isDark
+                                  ? const Color(0xFF1C1C1E)
+                                  : const Color(0xFFE3E3EA),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(
+                              Icons.undo_rounded,
+                              size: _menuIconSize - 3,
+                              color: widget.controller.canUndo
+                                  ? Color(theme.buttonText)
+                                  : Color(theme.buttonText).withAlpha(75),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 3),
+                      Tooltip(
+                        message: 'Redo',
+                        child: InkWell(
+                          key: const Key('toolbar_redo_btn'),
+                          onTap: widget.controller.canRedo
+                              ? () {
+                                  unawaited(SoundHapticService.triggerKeyFeedback(
+                                      widget.controller.settings));
+                                  widget.onRedo?.call();
+                                }
+                              : null,
+                          borderRadius: BorderRadius.circular(10),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: theme.isDark
+                                  ? const Color(0xFF1C1C1E)
+                                  : const Color(0xFFE3E3EA),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(
+                              Icons.redo_rounded,
+                              size: _menuIconSize - 3,
+                              color: widget.controller.canRedo
+                                  ? Color(theme.buttonText)
+                                  : Color(theme.buttonText).withAlpha(75),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Tooltip(
+                        message:
+                            isListening ? 'Stop voice typing' : 'Voice Typing',
+                        child: InkWell(
+                          key: const Key('voice_typing_button'),
+                          onTap: widget.onTapVoiceTyping,
+                          borderRadius: BorderRadius.circular(10),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 160),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: isListening
+                                  ? Color(theme.keypadMenuColor)
+                                  : (theme.isDark
+                                      ? const Color(0xFF1C1C1E)
+                                      : const Color(0xFFE3E3EA)),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(
+                              isListening
+                                  ? Icons.mic_rounded
+                                  : Icons.mic_none_rounded,
+                              size: _menuIconSize - 3,
+                              color: isListening
+                                  ? Colors.white
+                                  : theme.readableAccent,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Tooltip(
+                        message: isRecording
+                            ? 'Stop & save voice recording'
+                            : 'Record voice note',
+                        child: InkWell(
+                          key: const Key('voice_record_button'),
+                          onTap: widget.onTapRecordAudio,
+                          borderRadius: BorderRadius.circular(10),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 160),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: isRecording
+                                  ? const Color(0xFFFF3B30)
+                                  : (theme.isDark
+                                      ? const Color(0xFF1C1C1E)
+                                      : const Color(0xFFE3E3EA)),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(
+                              isRecording
+                                  ? Icons.stop_rounded
+                                  : Icons.fiber_manual_record_rounded,
+                              size: _menuIconSize - 3,
+                              color: isRecording
+                                  ? Colors.white
+                                  : const Color(0xFFFF3B30),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Builder(
+                        builder: (_) {
+                          final isBold =
+                              widget.controller.settings.boldEditorText;
+                          return Tooltip(
+                            message: isBold
+                                ? 'Bold text on (tap for normal)'
+                                : 'Bold text while typing',
+                            child: InkWell(
+                              key: const Key('bold_text_toggle_btn'),
+                              onTap: () {
+                                unawaited(SoundHapticService.triggerKeyFeedback(
+                                    widget.controller.settings));
+                                widget.controller.updateSettings(
+                                  widget.controller.settings
+                                      .copyWith(boldEditorText: !isBold),
+                                );
+                              },
+                              borderRadius: BorderRadius.circular(10),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 160),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 7, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: isBold
+                                      ? Color(theme.keypadMenuColor)
+                                      : (theme.isDark
+                                          ? const Color(0xFF1C1C1E)
+                                          : const Color(0xFFE3E3EA)),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  'B',
+                                  style: TextStyle(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w900,
+                                    color: isBold
+                                        ? Colors.white
+                                        : Color(theme.buttonText)
+                                            .withAlpha(210),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
               ),
               const SizedBox(width: 6),
               Expanded(
+                flex: 2,
                 child: Align(
                   alignment: Alignment.centerRight,
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerRight,
-                    child: InkWell(
-                      onTap: widget.onTapTotal,
-                      borderRadius: BorderRadius.circular(14),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: (totalNeg
-                                  ? Color(theme.editorNegativeText)
-                                  : Color(theme.keypadMenuColor))
-                              .withAlpha(theme.isDark ? 36 : 24),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
+                    child: Tooltip(
+                      message: 'Tap for details • Long-press to copy Total',
+                      child: InkWell(
+                        key: const Key('toolbar_total_pill'),
+                        onTap: widget.onTapTotal,
+                        onLongPress: widget.onLongPressTotal,
+                        borderRadius: BorderRadius.circular(14),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
                             color: (totalNeg
                                     ? Color(theme.editorNegativeText)
                                     : Color(theme.keypadMenuColor))
-                                .withAlpha(90),
-                            width: 0.8,
+                                .withAlpha(theme.isDark ? 36 : 24),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: (totalNeg
+                                      ? Color(theme.editorNegativeText)
+                                      : Color(theme.keypadMenuColor))
+                                  .withAlpha(90),
+                              width: 0.8,
+                            ),
                           ),
-                        ),
-                        child: Text(
-                          'Total: $totalStr',
-                          maxLines: 1,
-                          style: TextStyle(
-                            fontSize: settings.totalTextSize - 0.5,
-                            fontWeight: FontWeight.w700,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                            color: totalNeg
-                                ? Color(theme.editorNegativeText)
-                                : (theme.isDark
-                                    ? Color(theme.keypadMenuColor)
-                                    : Color(theme.editorText)),
+                          child: Text(
+                            'Total: $totalStr',
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontSize: settings.totalTextSize - 0.5,
+                              fontWeight: FontWeight.w700,
+                              fontFeatures: const [FontFeature.tabularFigures()],
+                              color: totalNeg
+                                  ? Color(theme.editorNegativeText)
+                                  : (theme.isDark
+                                      ? Color(theme.keypadMenuColor)
+                                      : Color(theme.editorText)),
+                            ),
                           ),
                         ),
                       ),

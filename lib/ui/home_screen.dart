@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../engine/calc_engine.dart';
+import '../../engine/currency_converter.dart';
 import '../../models/app_settings.dart';
 import '../../models/keypad_models.dart';
 import '../../models/note_models.dart';
@@ -13,6 +14,7 @@ import '../../services/floating_service.dart';
 import '../../services/note_export_service.dart';
 import '../../services/sound_haptic_service.dart';
 import '../../state/app_controller.dart';
+import 'widgets/currency_picker_sheet.dart';
 import 'widgets/floating_overlay_card.dart';
 import 'widgets/keypad_panel.dart';
 import 'widgets/result_detail_dialog.dart';
@@ -586,7 +588,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       await voice.stopVoiceTyping();
       return;
     }
+    final localePref = widget.controller.settings.voiceLocaleId;
     final res = await voice.startVoiceTyping(
+      localeId: localePref.isNotEmpty ? localePref : null,
       onFinalText: _insertRecognizedSpeech,
       onError: (code, message) {
         if (!mounted) return;
@@ -603,6 +607,34 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       );
     }
   }
+
+  Future<void> _handleSelectVoiceLocale(String nextLocaleId) async {
+    final s = widget.controller.settings;
+    await widget.controller.updateSettings(s.copyWith(voiceLocaleId: nextLocaleId));
+    final voice = widget.controller.voiceService;
+    if (voice.isListening) {
+      await voice.cancelVoiceTyping();
+      if (!mounted) return;
+      await _handleVoiceTypingTap();
+    }
+  }
+
+  void _applyUndoRedoEntry(UndoEntry? entry) {
+    if (entry == null) return;
+    _pendingScrollCaretIntoView = true;
+    _editorCtrl.value = TextEditingValue(
+      text: entry.text,
+      selection: TextSelection.collapsed(
+        offset: entry.selection.baseOffset.clamp(0, entry.text.length),
+      ),
+    );
+  }
+
+  void _handleUndo() =>
+      _applyUndoRedoEntry(widget.controller.undo(_editorCtrl.selection));
+
+  void _handleRedo() =>
+      _applyUndoRedoEntry(widget.controller.redo(_editorCtrl.selection));
 
   Future<void> _handleRecordAudioTap() async {
     final voice = widget.controller.voiceService;
@@ -752,41 +784,29 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final theme = settings.activeTheme(
       MediaQuery.platformBrightnessOf(context) == Brightness.dark,
     );
-    final label = format == NoteExportFormat.png ? 'image' : 'PDF';
 
-    try {
-      final status = await NoteExportService.exportAndShareNote(
-        format: format,
-        title: title,
-        noteText: widget.controller.currentText,
-        evalResult: widget.controller.evalResult,
-        settings: settings,
-        theme: theme,
-        calcEngine: widget.controller.calcEngine,
-        knownVars: widget.controller.evalResult.variables.keys.toSet(),
-        userConstants: widget.controller.userConstants,
-        userFunctions: widget.controller.userFunctions,
-        toWhatsApp: toWhatsApp,
-      );
-      if (!mounted) return;
-      final msg = NoteExportService.statusMessageFor(
-        status: status,
-        format: format,
-        title: title,
-        toWhatsApp: toWhatsApp,
-      );
-      if (msg != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(msg)),
+    await NoteExportService.showExportPreviewSheet(
+      context,
+      format: format,
+      title: title,
+      noteText: widget.controller.currentText,
+      evalResult: widget.controller.evalResult,
+      settings: settings,
+      theme: theme,
+      calcEngine: widget.controller.calcEngine,
+      knownVars: widget.controller.evalResult.variables.keys.toSet(),
+      userConstants: widget.controller.userConstants,
+      userFunctions: widget.controller.userFunctions,
+      initialToWhatsApp: toWhatsApp,
+      onSavePreferences: (includeDate, businessHeader) async {
+        await widget.controller.updateSettings(
+          widget.controller.settings.copyWith(
+            exportIncludeDate: includeDate,
+            exportBusinessHeader: businessHeader,
+          ),
         );
-      }
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Unable to export note as $label.')),
-        );
-      }
-    }
+      },
+    );
   }
 
   void _showVoiceSnackBar(String message, {bool permanentlyDenied = false}) {
@@ -1403,13 +1423,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             ),
                           ),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 5),
                   Tooltip(
                     message: 'Items on current line',
                     child: Container(
                       key: const Key('line_item_count_badge'),
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 7, vertical: 3),
+                          horizontal: 6, vertical: 3),
                       decoration: BoxDecoration(
                         color: theme.isDark
                             ? const Color(0xFF0A84FF)
@@ -1420,7 +1440,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         '$lineItemCount',
                         style: const TextStyle(
                           color: Colors.white,
-                          fontSize: 12.5,
+                          fontSize: 12,
                           fontWeight: FontWeight.w800,
                           fontFeatures: [FontFeature.tabularFigures()],
                           height: 1.1,
@@ -1428,15 +1448,68 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
+                  const SizedBox(width: 5),
+                  Builder(
+                    builder: (_) {
+                      final sym = CurrencyConverterEngine.symbolForCode(
+                        settings.displayCurrencyCode,
+                      );
+                      final label = sym.isNotEmpty ? sym : '123';
+                      return Tooltip(
+                        message: 'Currency symbol & number format',
+                        child: InkWell(
+                          key: const Key('appbar_currency_chip'),
+                          onTap: () => showCurrencyFormatPickerSheet(
+                            context,
+                            widget.controller,
+                          ),
+                          borderRadius: BorderRadius.circular(8),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: Color(theme.keypadMenuColor)
+                                  .withAlpha(theme.isDark ? 44 : 26),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: Color(theme.keypadMenuColor)
+                                    .withAlpha(110),
+                                width: 0.8,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  label,
+                                  style: TextStyle(
+                                    fontSize: label.length <= 2 ? 12.5 : 10.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: theme.readableAccent,
+                                    height: 1.1,
+                                  ),
+                                ),
+                                Icon(
+                                  Icons.arrow_drop_down_rounded,
+                                  size: 14,
+                                  color: theme.readableAccent,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
                 ],
               ),
               actions: [
                 IconButton(
                   icon: Icon(Icons.add_circle_outline,
                       color: Color(theme.actionBarText)),
-                  padding: const EdgeInsets.all(6),
+                  padding: const EdgeInsets.all(4),
                   constraints:
-                      const BoxConstraints(minWidth: 38, minHeight: 38),
+                      const BoxConstraints(minWidth: 34, minHeight: 36),
                   tooltip: 'New File',
                   onPressed: () async {
                     await widget.controller.newFile();
@@ -1451,21 +1524,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 IconButton(
                   key: const Key('appbar_save_button'),
                   icon: Icon(Icons.save_rounded, color: saveIconColor),
-                  padding: const EdgeInsets.all(6),
+                  padding: const EdgeInsets.all(4),
                   constraints:
-                      const BoxConstraints(minWidth: 38, minHeight: 38),
+                      const BoxConstraints(minWidth: 34, minHeight: 36),
                   tooltip: 'Save / Files',
                   onPressed: _showSaveDialog,
                 ),
                 IconButton(
                   icon: const Icon(Icons.settings_outlined),
-                  padding: const EdgeInsets.all(6),
+                  padding: const EdgeInsets.all(4),
                   constraints:
-                      const BoxConstraints(minWidth: 38, minHeight: 38),
+                      const BoxConstraints(minWidth: 34, minHeight: 36),
                   tooltip: 'Settings',
                   onPressed: _openSettingsScreen,
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: 2),
               ],
             )
           : null,
@@ -1517,6 +1590,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       ),
                     );
                   },
+                  onLongPressTotal: () {
+                    SoundHapticService.triggerKeyFeedback(settings);
+                    Clipboard.setData(ClipboardData(text: eval.formattedTotal));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('Copied Total: ${eval.formattedTotal}'),
+                        duration: const Duration(seconds: 2),
+                      ),
+                    );
+                  },
+                  onUndo: _handleUndo,
+                  onRedo: _handleRedo,
+                  onSelectVoiceLocale: _handleSelectVoiceLocale,
                   onOpenCustomizeLists: () {
                     Navigator.of(context).push(
                       MaterialPageRoute(

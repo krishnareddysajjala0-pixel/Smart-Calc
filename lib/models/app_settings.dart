@@ -10,6 +10,7 @@ enum ResultDisplayFormat {
   plainDot, // 1234567.89
   dotComma, // 1.234.567,89
   spaceComma, // 1 234 567,89
+  indianCommaDot, // 12,34,567.89
 }
 
 enum ResultAlignment { left, right }
@@ -93,6 +94,7 @@ class AppSettings {
   final int decimalPlaces;
   final RoundingBehavior roundingBehavior;
   final ResultDisplayFormat resultDisplayFormat;
+  final String displayCurrencyCode;
   final String dateFormat;
   final ResultAlignment resultAlignment;
   final bool fixDecimalPlaces;
@@ -117,6 +119,9 @@ class AppSettings {
   final bool caretRowHighlighting;
   final bool insertSmartSpaces;
   final bool boldEditorText;
+  final String voiceLocaleId;
+  final bool exportIncludeDate;
+  final String exportBusinessHeader;
 
   // Keypad Settings
   final KeyArrangement keyArrangement;
@@ -157,7 +162,8 @@ class AppSettings {
     this.angleUnit = AngleUnit.radians,
     this.decimalPlaces = 2,
     this.roundingBehavior = RoundingBehavior.halfUp,
-    this.resultDisplayFormat = ResultDisplayFormat.commaDot,
+    this.resultDisplayFormat = ResultDisplayFormat.indianCommaDot,
+    this.displayCurrencyCode = 'INR',
     this.dateFormat = 'yyyy/MM/dd',
     this.resultAlignment = ResultAlignment.right,
     this.fixDecimalPlaces = false,
@@ -178,6 +184,9 @@ class AppSettings {
     this.caretRowHighlighting = true,
     this.insertSmartSpaces = true,
     this.boldEditorText = false,
+    this.voiceLocaleId = '',
+    this.exportIncludeDate = true,
+    this.exportBusinessHeader = '',
     this.keyArrangement = KeyArrangement.calculator,
     this.buttonTextSize = KeypadButtonSize.medium,
     this.vibrateOnTouch = true,
@@ -221,6 +230,7 @@ class AppSettings {
     int? decimalPlaces,
     RoundingBehavior? roundingBehavior,
     ResultDisplayFormat? resultDisplayFormat,
+    String? displayCurrencyCode,
     String? dateFormat,
     ResultAlignment? resultAlignment,
     bool? fixDecimalPlaces,
@@ -241,6 +251,9 @@ class AppSettings {
     bool? caretRowHighlighting,
     bool? insertSmartSpaces,
     bool? boldEditorText,
+    String? voiceLocaleId,
+    bool? exportIncludeDate,
+    String? exportBusinessHeader,
     KeyArrangement? keyArrangement,
     KeypadButtonSize? buttonTextSize,
     bool? vibrateOnTouch,
@@ -272,6 +285,7 @@ class AppSettings {
       decimalPlaces: decimalPlaces ?? this.decimalPlaces,
       roundingBehavior: roundingBehavior ?? this.roundingBehavior,
       resultDisplayFormat: resultDisplayFormat ?? this.resultDisplayFormat,
+      displayCurrencyCode: displayCurrencyCode ?? this.displayCurrencyCode,
       dateFormat: dateFormat ?? this.dateFormat,
       resultAlignment: resultAlignment ?? this.resultAlignment,
       fixDecimalPlaces: fixDecimalPlaces ?? this.fixDecimalPlaces,
@@ -292,6 +306,10 @@ class AppSettings {
       caretRowHighlighting: caretRowHighlighting ?? this.caretRowHighlighting,
       insertSmartSpaces: insertSmartSpaces ?? this.insertSmartSpaces,
       boldEditorText: boldEditorText ?? this.boldEditorText,
+      voiceLocaleId: voiceLocaleId ?? this.voiceLocaleId,
+      exportIncludeDate: exportIncludeDate ?? this.exportIncludeDate,
+      exportBusinessHeader:
+          exportBusinessHeader ?? this.exportBusinessHeader,
       keyArrangement: keyArrangement ?? this.keyArrangement,
       buttonTextSize: buttonTextSize ?? this.buttonTextSize,
       vibrateOnTouch: vibrateOnTouch ?? this.vibrateOnTouch,
@@ -329,6 +347,7 @@ class AppSettings {
         'decimalPlaces': decimalPlaces,
         'roundingBehavior': roundingBehavior.index,
         'resultDisplayFormat': resultDisplayFormat.index,
+        'displayCurrencyCode': displayCurrencyCode,
         'dateFormat': dateFormat,
         'resultAlignment': resultAlignment.index,
         'fixDecimalPlaces': fixDecimalPlaces,
@@ -349,6 +368,9 @@ class AppSettings {
         'caretRowHighlighting': caretRowHighlighting,
         'insertSmartSpaces': insertSmartSpaces,
         'boldEditorText': boldEditorText,
+        'voiceLocaleId': voiceLocaleId,
+        'exportIncludeDate': exportIncludeDate,
+        'exportBusinessHeader': exportBusinessHeader,
         'keyArrangement': keyArrangement.index,
         'buttonTextSize': buttonTextSize.index,
         'vibrateOnTouch': vibrateOnTouch,
@@ -388,8 +410,13 @@ class AppSettings {
       decimalPlaces: json['decimalPlaces'] as int? ?? 2,
       roundingBehavior: enumVal(RoundingBehavior.values,
           json['roundingBehavior'], RoundingBehavior.halfUp),
-      resultDisplayFormat: enumVal(ResultDisplayFormat.values,
-          json['resultDisplayFormat'], ResultDisplayFormat.commaDot),
+      resultDisplayFormat: enumVal(
+          ResultDisplayFormat.values,
+          json['resultDisplayFormat'],
+          json.containsKey('displayCurrencyCode')
+              ? ResultDisplayFormat.commaDot
+              : ResultDisplayFormat.indianCommaDot),
+      displayCurrencyCode: json['displayCurrencyCode'] as String? ?? 'INR',
       dateFormat: json['dateFormat'] as String? ?? 'yyyy/MM/dd',
       resultAlignment: enumVal(ResultAlignment.values,
           json['resultAlignment'], ResultAlignment.right),
@@ -415,6 +442,9 @@ class AppSettings {
       caretRowHighlighting: json['caretRowHighlighting'] as bool? ?? true,
       insertSmartSpaces: json['insertSmartSpaces'] as bool? ?? true,
       boldEditorText: json['boldEditorText'] as bool? ?? false,
+      voiceLocaleId: json['voiceLocaleId'] as String? ?? '',
+      exportIncludeDate: json['exportIncludeDate'] as bool? ?? true,
+      exportBusinessHeader: json['exportBusinessHeader'] as String? ?? '',
       keyArrangement: enumVal(KeyArrangement.values, json['keyArrangement'],
           KeyArrangement.calculator),
       buttonTextSize: enumVal(KeypadButtonSize.values, json['buttonTextSize'],

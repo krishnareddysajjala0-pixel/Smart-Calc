@@ -24,6 +24,8 @@ class _FilesScreenState extends State<FilesScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabCtrl;
   String? _activeFolderId;
+  final TextEditingController _searchCtrl = TextEditingController();
+  String _searchQuery = '';
 
   @override
   void initState() {
@@ -39,6 +41,7 @@ class _FilesScreenState extends State<FilesScreen>
   @override
   void dispose() {
     widget.controller.removeListener(_onChanged);
+    _searchCtrl.dispose();
     _tabCtrl.dispose();
     super.dispose();
   }
@@ -234,12 +237,26 @@ class _FilesScreenState extends State<FilesScreen>
   }
 
   Widget _buildSavedFilesTab() {
+    final query = _searchQuery.trim().toLowerCase();
+    final isSearching = query.isNotEmpty;
     final childFolders = widget.controller.folders
-        .where((f) => f.parentId == _activeFolderId)
+        .where((f) => isSearching
+            ? f.name.toLowerCase().contains(query)
+            : f.parentId == _activeFolderId)
         .toList();
     final files = widget.controller.activeFiles
-        .where((f) => f.folderId == _activeFolderId)
-        .toList();
+        .where((f) {
+          if (isSearching) {
+            return f.title.toLowerCase().contains(query) ||
+                f.content.toLowerCase().contains(query);
+          }
+          return f.folderId == _activeFolderId;
+        })
+        .toList()
+      ..sort((a, b) {
+        if (a.isPinned != b.isPinned) return a.isPinned ? -1 : 1;
+        return b.updatedAt.compareTo(a.updatedAt);
+      });
 
     NoteFolder? currentFolder;
     if (_activeFolderId != null) {
@@ -250,7 +267,34 @@ class _FilesScreenState extends State<FilesScreen>
 
     return Column(
       children: [
-        if (_activeFolderId != null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+          child: TextField(
+            key: const Key('files_search_field'),
+            controller: _searchCtrl,
+            onChanged: (v) => setState(() => _searchQuery = v),
+            decoration: InputDecoration(
+              hintText: 'Search files, notes & totals...',
+              prefixIcon: const Icon(Icons.search_rounded, size: 20),
+              suffixIcon: _searchQuery.isNotEmpty
+                  ? IconButton(
+                      icon: const Icon(Icons.clear_rounded, size: 18),
+                      onPressed: () {
+                        _searchCtrl.clear();
+                        setState(() => _searchQuery = '');
+                      },
+                    )
+                  : null,
+              isDense: true,
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+          ),
+        ),
+        if (_activeFolderId != null && !isSearching)
           Material(
             color: Theme.of(context).colorScheme.surfaceContainerHighest,
             child: ListTile(
@@ -264,8 +308,10 @@ class _FilesScreenState extends State<FilesScreen>
           ),
         Expanded(
           child: (childFolders.isEmpty && files.isEmpty)
-              ? const Center(
-                  child: Text('No saved files or folders here yet.'),
+              ? Center(
+                  child: Text(isSearching
+                      ? 'No notes match "$query".'
+                      : 'No saved files or folders here yet.'),
                 )
               : ListView(
                   children: [
@@ -278,7 +324,13 @@ class _FilesScreenState extends State<FilesScreen>
                         subtitle: Text(
                           '${widget.controller.activeFiles.where((f) => f.folderId == folder.id).length} files',
                         ),
-                        onTap: () => setState(() => _activeFolderId = folder.id),
+                        onTap: () {
+                          _searchCtrl.clear();
+                          setState(() {
+                            _searchQuery = '';
+                            _activeFolderId = folder.id;
+                          });
+                        },
                         trailing: PopupMenuButton<String>(
                           onSelected: (act) async {
                             if (act == 'copy') {
@@ -304,102 +356,198 @@ class _FilesScreenState extends State<FilesScreen>
                       ),
                     ),
                     ...files.map(
-                      (file) => ListTile(
-                        leading: Icon(
-                          file.voiceMemos.isNotEmpty
-                              ? Icons.audio_file_outlined
-                              : Icons.description_outlined,
-                          color: file.voiceMemos.isNotEmpty
-                              ? const Color(0xFFFF9500)
-                              : null,
-                        ),
-                        title: Text(file.title),
-                        subtitle: Text(
-                          'Updated ${DateFormat('MMM d, HH:mm').format(file.updatedAt)} • ${file.history.length} versions${file.voiceMemos.isNotEmpty ? ' • ${file.voiceMemos.length} audio' : ''}',
-                        ),
-                        onTap: () async {
-                          await widget.controller.openFile(file);
-                          if (mounted) Navigator.of(context).pop();
-                        },
-                        trailing: PopupMenuButton<String>(
-                          onSelected: (act) async {
-                            if (act == 'share_png') {
-                              await _shareSavedFileAsFormat(
-                                file,
-                                NoteExportFormat.png,
-                              );
-                            } else if (act == 'share_pdf') {
-                              await _shareSavedFileAsFormat(
-                                file,
-                                NoteExportFormat.pdf,
-                              );
-                            } else if (act == 'whatsapp') {
-                              await _handleSavedFileWhatsApp(file);
-                            } else if (act == 'history') {
-                              await _showVersionHistory(file);
-                            } else if (act == 'rename') {
-                              await _renameFileDialog(file);
-                            } else if (act == 'delete') {
-                              await widget.controller.softDeleteFile(file.id);
-                            }
+                      (file) {
+                        final hasText = file.content.trim().isNotEmpty;
+                        final totalPreview = hasText
+                            ? widget.controller.calcEngine
+                                .evaluateSheet(
+                                  text: file.content,
+                                  settings: widget.controller.settings,
+                                  userConstants:
+                                      widget.controller.userConstants,
+                                  userFunctions:
+                                      widget.controller.userFunctions,
+                                )
+                                .formattedTotal
+                            : null;
+                        return ListTile(
+                          leading: Icon(
+                            file.voiceMemos.isNotEmpty
+                                ? Icons.audio_file_outlined
+                                : Icons.description_outlined,
+                            color: (file.isPinned || file.voiceMemos.isNotEmpty)
+                                ? const Color(0xFFFF9500)
+                                : null,
+                          ),
+                          title: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  file.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontWeight: file.isPinned
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                              if (totalPreview != null &&
+                                  totalPreview.isNotEmpty) ...[
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFF9500)
+                                        .withAlpha(28),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    'Total: $totalPreview',
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: Color(0xFFE67E00),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                          subtitle: Text(
+                            'Updated ${DateFormat('MMM d, HH:mm').format(file.updatedAt)} • ${file.history.length} versions${file.voiceMemos.isNotEmpty ? ' • ${file.voiceMemos.length} audio' : ''}',
+                          ),
+                          onTap: () async {
+                            await widget.controller.openFile(file);
+                            if (mounted) Navigator.of(context).pop();
                           },
-                          itemBuilder: (_) => const [
-                            PopupMenuItem(
-                              value: 'whatsapp',
-                              child: Row(
-                                children: [
-                                  Icon(Icons.chat_rounded,
-                                      size: 18, color: Color(0xFF25D366)),
-                                  SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      'Share to WhatsApp',
-                                      overflow: TextOverflow.ellipsis,
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                icon: Icon(
+                                  file.isPinned
+                                      ? Icons.push_pin_rounded
+                                      : Icons.push_pin_outlined,
+                                  size: 19,
+                                  color: file.isPinned
+                                      ? const Color(0xFFFF9500)
+                                      : null,
+                                ),
+                                tooltip: file.isPinned ? 'Unpin' : 'Pin to top',
+                                padding: const EdgeInsets.all(4),
+                                constraints: const BoxConstraints(
+                                    minWidth: 32, minHeight: 32),
+                                onPressed: () =>
+                                    widget.controller.togglePinFile(file.id),
+                              ),
+                              PopupMenuButton<String>(
+                                onSelected: (act) async {
+                                  if (act == 'pin') {
+                                    await widget.controller
+                                        .togglePinFile(file.id);
+                                  } else if (act == 'share_png') {
+                                    await _shareSavedFileAsFormat(
+                                      file,
+                                      NoteExportFormat.png,
+                                    );
+                                  } else if (act == 'share_pdf') {
+                                    await _shareSavedFileAsFormat(
+                                      file,
+                                      NoteExportFormat.pdf,
+                                    );
+                                  } else if (act == 'whatsapp') {
+                                    await _handleSavedFileWhatsApp(file);
+                                  } else if (act == 'history') {
+                                    await _showVersionHistory(file);
+                                  } else if (act == 'rename') {
+                                    await _renameFileDialog(file);
+                                  } else if (act == 'delete') {
+                                    await widget.controller
+                                        .softDeleteFile(file.id);
+                                  }
+                                },
+                                itemBuilder: (_) => [
+                                  PopupMenuItem(
+                                    value: 'pin',
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          file.isPinned
+                                              ? Icons.push_pin_rounded
+                                              : Icons.push_pin_outlined,
+                                          size: 18,
+                                          color: const Color(0xFFFF9500),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Text(file.isPinned
+                                            ? 'Unpin from Top'
+                                            : 'Pin to Top'),
+                                      ],
                                     ),
                                   ),
-                                ],
-                              ),
-                            ),
-                            PopupMenuItem(
-                              value: 'share_png',
-                              child: Row(
-                                children: [
-                                  Icon(Icons.image_outlined, size: 18),
-                                  SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      'Share as Image (PNG)',
-                                      overflow: TextOverflow.ellipsis,
+                                  const PopupMenuItem(
+                                    value: 'whatsapp',
+                                    child: Row(
+                                      children: [
+                                        Icon(Icons.chat_rounded,
+                                            size: 18, color: Color(0xFF25D366)),
+                                        SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            'Share to WhatsApp',
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
-                                ],
-                              ),
-                            ),
-                            PopupMenuItem(
-                              value: 'share_pdf',
-                              child: Row(
-                                children: [
-                                  Icon(Icons.picture_as_pdf_outlined, size: 18),
-                                  SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      'Share as PDF',
-                                      overflow: TextOverflow.ellipsis,
+                                  const PopupMenuItem(
+                                    value: 'share_png',
+                                    child: Row(
+                                      children: [
+                                        Icon(Icons.image_outlined, size: 18),
+                                        SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            'Share as Image (PNG)',
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
+                                  const PopupMenuItem(
+                                    value: 'share_pdf',
+                                    child: Row(
+                                      children: [
+                                        Icon(Icons.picture_as_pdf_outlined,
+                                            size: 18),
+                                        SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            'Share as PDF',
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const PopupMenuItem(
+                                      value: 'history',
+                                      child: Text('Version History')),
+                                  const PopupMenuItem(
+                                      value: 'rename', child: Text('Rename')),
+                                  const PopupMenuItem(
+                                      value: 'delete', child: Text('Delete')),
                                 ],
                               ),
-                            ),
-                            PopupMenuItem(
-                                value: 'history',
-                                child: Text('Version History')),
-                            PopupMenuItem(
-                                value: 'rename', child: Text('Rename')),
-                            PopupMenuItem(
-                                value: 'delete', child: Text('Delete')),
-                          ],
-                        ),
-                      ),
+                            ],
+                          ),
+                        );
+                      },
                     ),
                   ],
                 ),
@@ -520,42 +668,30 @@ class _FilesScreenState extends State<FilesScreen>
       userConstants: widget.controller.userConstants,
       userFunctions: widget.controller.userFunctions,
     );
-    final label = fmt == NoteExportFormat.png ? 'image' : 'PDF';
-    try {
-      final status = await NoteExportService.exportAndShareNote(
-        format: fmt,
-        title: file.title,
-        noteText: file.content,
-        evalResult: eval,
-        settings: settings,
-        theme: settings.activeTheme(
-          MediaQuery.platformBrightnessOf(context) == Brightness.dark,
-        ),
-        calcEngine: widget.controller.calcEngine,
-        knownVars: eval.variables.keys.toSet(),
-        userConstants: widget.controller.userConstants,
-        userFunctions: widget.controller.userFunctions,
-        toWhatsApp: toWhatsApp,
-      );
-      if (!mounted) return;
-      final msg = NoteExportService.statusMessageFor(
-        status: status,
-        format: fmt,
-        title: file.title,
-        toWhatsApp: toWhatsApp,
-      );
-      if (msg != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(msg)),
+    await NoteExportService.showExportPreviewSheet(
+      context,
+      format: fmt,
+      title: file.title,
+      noteText: file.content,
+      evalResult: eval,
+      settings: settings,
+      theme: settings.activeTheme(
+        MediaQuery.platformBrightnessOf(context) == Brightness.dark,
+      ),
+      calcEngine: widget.controller.calcEngine,
+      knownVars: eval.variables.keys.toSet(),
+      userConstants: widget.controller.userConstants,
+      userFunctions: widget.controller.userFunctions,
+      initialToWhatsApp: toWhatsApp,
+      onSavePreferences: (includeDate, businessHeader) async {
+        await widget.controller.updateSettings(
+          widget.controller.settings.copyWith(
+            exportIncludeDate: includeDate,
+            exportBusinessHeader: businessHeader,
+          ),
         );
-      }
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Unable to export note as $label.')),
-        );
-      }
-    }
+      },
+    );
   }
 
   Widget _buildTrashTab() {

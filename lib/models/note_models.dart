@@ -134,6 +134,7 @@ class SavedNoteFile {
   final DateTime createdAt;
   final DateTime updatedAt;
   final bool isDeleted;
+  final bool isPinned;
   final List<NoteVersion> history;
   final List<VoiceMemoAttachment> voiceMemos;
 
@@ -145,6 +146,7 @@ class SavedNoteFile {
     required this.createdAt,
     required this.updatedAt,
     this.isDeleted = false,
+    this.isPinned = false,
     this.history = const [],
     this.voiceMemos = const [],
   });
@@ -158,6 +160,7 @@ class SavedNoteFile {
     DateTime? createdAt,
     DateTime? updatedAt,
     bool? isDeleted,
+    bool? isPinned,
     List<NoteVersion>? history,
     List<VoiceMemoAttachment>? voiceMemos,
   }) =>
@@ -169,6 +172,7 @@ class SavedNoteFile {
         createdAt: createdAt ?? this.createdAt,
         updatedAt: updatedAt ?? this.updatedAt,
         isDeleted: isDeleted ?? this.isDeleted,
+        isPinned: isPinned ?? this.isPinned,
         history: history ?? this.history,
         voiceMemos: voiceMemos ?? this.voiceMemos,
       );
@@ -181,6 +185,7 @@ class SavedNoteFile {
         'createdAt': createdAt.toIso8601String(),
         'updatedAt': updatedAt.toIso8601String(),
         'isDeleted': isDeleted,
+        'isPinned': isPinned,
         'history': history.map((v) => v.toJson()).toList(),
         'voiceMemos': voiceMemos.map((v) => v.toJson()).toList(),
       };
@@ -193,6 +198,7 @@ class SavedNoteFile {
         createdAt: DateTime.parse(json['createdAt'] as String),
         updatedAt: DateTime.parse(json['updatedAt'] as String),
         isDeleted: json['isDeleted'] as bool? ?? false,
+        isPinned: json['isPinned'] as bool? ?? false,
         history: (json['history'] as List<dynamic>? ?? [])
             .map((e) => NoteVersion.fromJson(e as Map<String, dynamic>))
             .toList(),

@@ -102,6 +102,48 @@ class VoiceOperationResult {
   bool get isPermanentlyDenied => errorCode == 'permission_permanently_denied';
 }
 
+class VoiceLocaleOption {
+  final String localeId;
+  final String shortCode;
+  final String label;
+
+  const VoiceLocaleOption({
+    required this.localeId,
+    required this.shortCode,
+    required this.label,
+  });
+
+  static const List<VoiceLocaleOption> curated = [
+    VoiceLocaleOption(localeId: '', shortCode: 'Auto', label: 'System Default'),
+    VoiceLocaleOption(localeId: 'en-US', shortCode: 'EN', label: 'English (US)'),
+    VoiceLocaleOption(
+        localeId: 'en-IN', shortCode: 'EN-IN', label: 'English (India)'),
+    VoiceLocaleOption(localeId: 'hi-IN', shortCode: 'HI', label: 'Hindi (हिन्दी)'),
+    VoiceLocaleOption(localeId: 'te-IN', shortCode: 'TE', label: 'Telugu (తెలుగు)'),
+    VoiceLocaleOption(localeId: 'ta-IN', shortCode: 'TA', label: 'Tamil (தமிழ்)'),
+    VoiceLocaleOption(localeId: 'kn-IN', shortCode: 'KN', label: 'Kannada (ಕನ್ನಡ)'),
+    VoiceLocaleOption(
+        localeId: 'ml-IN', shortCode: 'ML', label: 'Malayalam (മലയാളം)'),
+    VoiceLocaleOption(localeId: 'mr-IN', shortCode: 'MR', label: 'Marathi (मराठी)'),
+    VoiceLocaleOption(localeId: 'bn-IN', shortCode: 'BN', label: 'Bengali (বাংলা)'),
+    VoiceLocaleOption(localeId: 'es-ES', shortCode: 'ES', label: 'Spanish'),
+    VoiceLocaleOption(localeId: 'fr-FR', shortCode: 'FR', label: 'French'),
+    VoiceLocaleOption(localeId: 'ar-SA', shortCode: 'AR', label: 'Arabic'),
+    VoiceLocaleOption(localeId: 'ja-JP', shortCode: 'JA', label: 'Japanese'),
+  ];
+
+  static VoiceLocaleOption byLocaleId(String id) {
+    for (final opt in curated) {
+      if (opt.localeId == id) return opt;
+    }
+    if (id.isNotEmpty) {
+      final short = id.split(RegExp(r'[-_]')).first.toUpperCase();
+      return VoiceLocaleOption(localeId: id, shortCode: short, label: id);
+    }
+    return curated.first;
+  }
+}
+
 /// Manages Voice Typing (speech-to-text), Voice Memo recording, and audio playback.
 class VoiceService extends ChangeNotifier {
   static const MethodChannel _channel = MethodChannel('com.krish.calc/voice');

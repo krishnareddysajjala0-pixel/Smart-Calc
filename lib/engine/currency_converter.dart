@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import '../models/app_settings.dart';
 
 class CurrencyInfo {
   final String code;
@@ -17,6 +18,7 @@ class CurrencyInfo {
   });
 
   String get fnName => code.toLowerCase();
+  String get symbol => CurrencyConverterEngine.symbolForCode(code);
 }
 
 /// Supports all 156 fiat currencies and 5 cryptocurrencies from CalcNoteHelp/currency_converter.md.
@@ -225,6 +227,164 @@ class CurrencyConverterEngine {
     '₿': 'BTC',
     '\$': 'USD',
   };
+
+  static const Map<String, String> codeToSymbol = {
+    'INR': '₹',
+    'USD': '\$',
+    'EUR': '€',
+    'GBP': '£',
+    'JPY': '¥',
+    'CNY': '¥',
+    'KRW': '₩',
+    'RUB': '₽',
+    'THB': '฿',
+    'VND': '₫',
+    'ILS': '₪',
+    'PHP': '₱',
+    'TRY': '₺',
+    'UAH': '₴',
+    'NGN': '₦',
+    'BDT': '৳',
+    'AED': 'د.إ',
+    'SAR': '﷼',
+    'QAR': 'QR',
+    'OMR': 'OMR',
+    'KWD': 'KD',
+    'BHD': 'BD',
+    'CHF': 'CHF',
+    'AUD': 'A\$',
+    'CAD': 'C\$',
+    'SGD': 'S\$',
+    'HKD': 'HK\$',
+    'NZD': 'NZ\$',
+    'TWD': 'NT\$',
+    'MYR': 'RM',
+    'IDR': 'Rp',
+    'ZAR': 'R',
+    'BRL': 'R\$',
+    'MXN': 'MX\$',
+    'ARS': 'AR\$',
+    'CLP': 'CL\$',
+    'COP': 'CO\$',
+    'PKR': 'Rs',
+    'LKR': 'Rs',
+    'NPR': 'Rs',
+    'PLN': 'zł',
+    'CZK': 'Kč',
+    'HUF': 'Ft',
+    'RON': 'lei',
+    'SEK': 'kr',
+    'NOK': 'kr',
+    'DKK': 'kr',
+    'EGP': 'E£',
+    'BTC': '₿',
+    'ETH': 'Ξ',
+    'XRP': '✕',
+    'LTC': 'Ł',
+    'DASH': 'Đ',
+  };
+
+  static const Set<String> _indianGroupingCurrencies = {
+    'INR',
+    'BDT',
+    'NPR',
+    'PKR',
+    'LKR',
+  };
+
+  static const Set<String> _europeanDotCommaCurrencies = {
+    'EUR',
+    'BRL',
+    'ARS',
+    'CLP',
+    'COP',
+    'DKK',
+    'NOK',
+    'IDR',
+    'TRY',
+    'VND',
+    'HRK',
+    'BGN',
+    'RON',
+  };
+
+  static const Set<String> _spaceCommaCurrencies = {
+    'CHF',
+    'SEK',
+    'PLN',
+    'CZK',
+    'HUF',
+    'RUB',
+    'UAH',
+  };
+
+  static String symbolForCode(String code) {
+    final clean = code.trim().toUpperCase();
+    if (clean.isEmpty || clean == 'NONE') return '';
+    return codeToSymbol[clean] ?? clean;
+  }
+
+  static ResultDisplayFormat displayFormatForCurrency(String code) {
+    final clean = code.trim().toUpperCase();
+    if (_indianGroupingCurrencies.contains(clean)) {
+      return ResultDisplayFormat.indianCommaDot;
+    }
+    if (_europeanDotCommaCurrencies.contains(clean)) {
+      return ResultDisplayFormat.dotComma;
+    }
+    if (_spaceCommaCurrencies.contains(clean)) {
+      return ResultDisplayFormat.spaceComma;
+    }
+    return ResultDisplayFormat.commaDot;
+  }
+
+  static String formatWithSymbol(String numberStr, String symbol) {
+    if (symbol.isEmpty || numberStr.isEmpty) return numberStr;
+    final neg = numberStr.startsWith('-');
+    final body = neg ? numberStr.substring(1) : numberStr;
+    final needsSpace = RegExp(r'[A-Za-z0-9\u0600-\u06FF]').hasMatch(symbol);
+    final joined = needsSpace ? '$symbol $body' : '$symbol$body';
+    return neg ? '-$joined' : joined;
+  }
+
+  static CurrencyInfo? findByCode(String code) {
+    final clean = code.trim().toUpperCase();
+    for (final c in defaultCurrencies) {
+      if (c.code == clean) return c;
+    }
+    return null;
+  }
+
+  static List<CurrencyInfo> orderedForSelection() {
+    const priorityOrder = [
+      'INR',
+      'USD',
+      'EUR',
+      'GBP',
+      'AED',
+      'SAR',
+      'JPY',
+      'SGD',
+      'AUD',
+      'CAD',
+      'CNY',
+      'CHF',
+    ];
+    final byCode = {for (final c in defaultCurrencies) c.code: c};
+    final out = <CurrencyInfo>[];
+    final seen = <String>{};
+    for (final code in priorityOrder) {
+      final c = byCode[code];
+      if (c != null) {
+        out.add(c);
+        seen.add(code);
+      }
+    }
+    for (final c in defaultCurrencies) {
+      if (seen.add(c.code)) out.add(c);
+    }
+    return out;
+  }
 
   bool isKnownCurrencyToken(String token) {
     final trimmed = token.trim();

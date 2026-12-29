@@ -3,12 +3,15 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
+import '../../engine/currency_converter.dart';
 import '../../models/app_settings.dart';
 import '../../models/theme_presets.dart';
 import '../../services/floating_service.dart';
 import '../../services/sound_haptic_service.dart';
+import '../../services/voice_service.dart';
 import '../../state/app_controller.dart';
 import '../widgets/color_picker_dialog.dart';
+import '../widgets/currency_picker_sheet.dart';
 import 'customize_keypad_list_screen.dart';
 import 'passcode_screen.dart';
 import 'user_extensions_screen.dart';
@@ -455,6 +458,7 @@ class _CalculationSettingsPageState extends State<_CalculationSettingsPage> {
           ResultDisplayFormat.plainDot => '1234567.89',
           ResultDisplayFormat.dotComma => '1.234.567,89',
           ResultDisplayFormat.spaceComma => '1 234 567,89',
+          ResultDisplayFormat.indianCommaDot => '12,34,567.89 (Indian)',
         };
 
     return Scaffold(
@@ -547,6 +551,23 @@ class _CalculationSettingsPageState extends State<_CalculationSettingsPage> {
             },
           ),
           ListTile(
+            leading: const Icon(Icons.currency_rupee_rounded),
+            title: const Text('Currency symbol & auto format'),
+            subtitle: Text(() {
+              final code = s.displayCurrencyCode.trim().toUpperCase();
+              if (code.isEmpty || code == 'NONE') {
+                return 'Plain Numbers (No currency symbol)';
+              }
+              final info = CurrencyConverterEngine.findByCode(code);
+              final sym = CurrencyConverterEngine.symbolForCode(code);
+              return info != null
+                  ? '${info.flag} ${info.code} — ${info.description} ($sym)'
+                  : '$code ($sym)';
+            }()),
+            onTap: () =>
+                showCurrencyFormatPickerSheet(context, widget.controller),
+          ),
+          ListTile(
             leading: const Icon(Icons.tag),
             title: const Text('Results display format'),
             subtitle: Text(fmtLabel(s.resultDisplayFormat)),
@@ -561,6 +582,8 @@ class _CalculationSettingsPageState extends State<_CalculationSettingsPage> {
                   _Opt(ResultDisplayFormat.plainDot, '1234567.89'),
                   _Opt(ResultDisplayFormat.dotComma, '1.234.567,89'),
                   _Opt(ResultDisplayFormat.spaceComma, '1 234 567,89'),
+                  _Opt(ResultDisplayFormat.indianCommaDot,
+                      '12,34,567.89 (Indian Lakhs/Crores)'),
                 ],
                 s.resultDisplayFormat,
               );
@@ -855,6 +878,26 @@ class _EditorSettingsPage extends StatelessWidget {
             value: s.insertSmartSpaces,
             onChanged: (v) =>
                 controller.updateSettings(s.copyWith(insertSmartSpaces: v)),
+          ),
+          ListTile(
+            title: const Text('Voice typing language'),
+            subtitle: Text(
+              VoiceLocaleOption.byLocaleId(s.voiceLocaleId).label,
+            ),
+            onTap: () async {
+              final v = await _pickOption<String>(
+                context,
+                'Voice typing language',
+                [
+                  for (final opt in VoiceLocaleOption.curated)
+                    _Opt(opt.localeId, '${opt.label} (${opt.shortCode})')
+                ],
+                s.voiceLocaleId,
+              );
+              if (v != null) {
+                controller.updateSettings(s.copyWith(voiceLocaleId: v));
+              }
+            },
           ),
         ],
       ),

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import '../engine/calc_engine.dart';
 import '../models/app_settings.dart';
 import '../models/note_models.dart';
@@ -140,6 +141,8 @@ class NoteExportService {
     List<UserConstant> userConstants = const [],
     List<UserFunction> userFunctions = const [],
     bool toWhatsApp = false,
+    bool includeTimestamp = false,
+    DateTime? exportTimestamp,
   }) async {
     final fileBase = safeFileBase(title);
     final isPng = format == NoteExportFormat.png;
@@ -154,6 +157,8 @@ class NoteExportService {
             knownVars: knownVars,
             userConstants: userConstants,
             userFunctions: userFunctions,
+            includeTimestamp: includeTimestamp,
+            exportTimestamp: exportTimestamp,
           )
         : await renderNoteAsPdfBytes(
             title: title,
@@ -164,6 +169,8 @@ class NoteExportService {
             knownVars: knownVars,
             userConstants: userConstants,
             userFunctions: userFunctions,
+            includeTimestamp: includeTimestamp,
+            exportTimestamp: exportTimestamp,
           );
     return SoundHapticService.shareAttachment(
       bytes: bytes,
@@ -172,6 +179,102 @@ class NoteExportService {
       title: title,
       toWhatsApp: toWhatsApp,
     );
+  }
+
+  /// Renders PNG preview image(s) for either a single PNG sheet or multi-page A4 PDF.
+  static Future<List<Uint8List>> renderExportPreviewPages({
+    required NoteExportFormat format,
+    required String title,
+    required String noteText,
+    required SheetEvalResult evalResult,
+    required AppSettings settings,
+    required CalcThemeColors theme,
+    required CalcEngine calcEngine,
+    Set<String> knownVars = const {},
+    List<UserConstant> userConstants = const [],
+    List<UserFunction> userFunctions = const [],
+    bool includeTimestamp = false,
+    DateTime? exportTimestamp,
+  }) async {
+    if (format == NoteExportFormat.png) {
+      return [
+        await renderNoteAsPngBytes(
+          title: title,
+          noteText: noteText,
+          evalResult: evalResult,
+          settings: settings,
+          theme: theme,
+          calcEngine: calcEngine,
+          knownVars: knownVars,
+          userConstants: userConstants,
+          userFunctions: userFunctions,
+          includeTimestamp: includeTimestamp,
+          exportTimestamp: exportTimestamp,
+        ),
+      ];
+    }
+    return _renderPdfPageImages(
+      title: title,
+      noteText: noteText,
+      evalResult: evalResult,
+      settings: settings,
+      calcEngine: calcEngine,
+      knownVars: knownVars,
+      userConstants: userConstants,
+      userFunctions: userFunctions,
+      includeTimestamp: includeTimestamp,
+      exportTimestamp: exportTimestamp,
+      asPngPreview: true,
+    );
+  }
+
+  /// Opens a print/share preview sheet allowing title/header & date customization before sharing.
+  static Future<void> showExportPreviewSheet(
+    BuildContext context, {
+    required NoteExportFormat format,
+    required String title,
+    required String noteText,
+    required SheetEvalResult evalResult,
+    required AppSettings settings,
+    required CalcThemeColors theme,
+    required CalcEngine calcEngine,
+    Set<String> knownVars = const {},
+    List<UserConstant> userConstants = const [],
+    List<UserFunction> userFunctions = const [],
+    bool initialToWhatsApp = false,
+    Future<void> Function(bool includeDate, String businessHeader)?
+        onSavePreferences,
+  }) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final outcome = await showModalBottomSheet<({String status, String title, bool toWhatsApp})>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) => _ExportPreviewSheet(
+        format: format,
+        defaultTitle: title,
+        noteText: noteText,
+        evalResult: evalResult,
+        settings: settings,
+        theme: theme,
+        calcEngine: calcEngine,
+        knownVars: knownVars,
+        userConstants: userConstants,
+        userFunctions: userFunctions,
+        initialToWhatsApp: initialToWhatsApp,
+        onSavePreferences: onSavePreferences,
+      ),
+    );
+    if (outcome == null || messenger == null) return;
+    final msg = statusMessageFor(
+      status: outcome.status,
+      format: format,
+      title: outcome.title,
+      toWhatsApp: outcome.toWhatsApp,
+    );
+    if (msg != null) {
+      messenger.showSnackBar(SnackBar(content: Text(msg)));
+    }
   }
 
   /// Renders the evaluated note sheet as a high-resolution PNG image.
@@ -185,6 +288,8 @@ class NoteExportService {
     Set<String> knownVars = const {},
     List<UserConstant> userConstants = const [],
     List<UserFunction> userFunctions = const [],
+    bool includeTimestamp = false,
+    DateTime? exportTimestamp,
   }) async {
     const double width = 1080.0;
     const double outerPad = 40.0;
@@ -235,11 +340,16 @@ class NoteExportService {
     );
 
     final double contentW = width - outerPad * 2;
+    final String? timestampLabel = includeTimestamp
+        ? DateFormat('MMM d, yyyy • h:mm a')
+            .format(exportTimestamp ?? DateTime.now())
+        : null;
     _drawHeaderCard(
       canvas: canvas,
       rect: Rect.fromLTWH(outerPad, outerPad, contentW, headerH),
       title: title.trim().isEmpty ? 'Smart Calc Note' : title.trim(),
       palette: palette,
+      timestampLabel: timestampLabel,
     );
 
     final double sheetTop = outerPad + headerH + 18.0;
@@ -309,6 +419,41 @@ class NoteExportService {
     Set<String> knownVars = const {},
     List<UserConstant> userConstants = const [],
     List<UserFunction> userFunctions = const [],
+    bool includeTimestamp = false,
+    DateTime? exportTimestamp,
+  }) async {
+    final encodedPages = await _renderPdfPageImages(
+      title: title,
+      noteText: noteText,
+      evalResult: evalResult,
+      settings: settings,
+      calcEngine: calcEngine,
+      knownVars: knownVars,
+      userConstants: userConstants,
+      userFunctions: userFunctions,
+      includeTimestamp: includeTimestamp,
+      exportTimestamp: exportTimestamp,
+      asPngPreview: false,
+    );
+    return buildPdfFromRleImages(
+      encodedPages: encodedPages,
+      imageWidthPx: 992,
+      imageHeightPx: 1403,
+    );
+  }
+
+  static Future<List<Uint8List>> _renderPdfPageImages({
+    required String title,
+    required String noteText,
+    required SheetEvalResult evalResult,
+    required AppSettings settings,
+    required CalcEngine calcEngine,
+    Set<String> knownVars = const {},
+    List<UserConstant> userConstants = const [],
+    List<UserFunction> userFunctions = const [],
+    bool includeTimestamp = false,
+    DateTime? exportTimestamp,
+    required bool asPngPreview,
   }) async {
     const int pageWidthPx = 992; // A4 ratio @ 120 DPI
     const int pageHeightPx = 1403;
@@ -380,6 +525,10 @@ class NoteExportService {
 
     final encodedPages = <Uint8List>[];
     final cleanTitle = title.trim().isEmpty ? 'Smart Calc Note' : title.trim();
+    final String? timestampLabel = includeTimestamp
+        ? DateFormat('MMM d, yyyy • h:mm a')
+            .format(exportTimestamp ?? DateTime.now())
+        : null;
 
     for (int p = 0; p < pages.length; p++) {
       final pageRows = pages[p];
@@ -402,6 +551,7 @@ class NoteExportService {
           rect: Rect.fromLTWH(outerPad, outerPad, contentW, headerH),
           title: cleanTitle,
           palette: palette,
+          timestampLabel: timestampLabel,
         );
         sheetTop = outerPad + headerH + 18.0;
       } else {
@@ -483,22 +633,27 @@ class NoteExportService {
       final picture = recorder.endRecording();
       final image = await picture.toImage(pageWidthPx, pageHeightPx);
       try {
-        final rgba = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-        if (rgba == null) {
-          throw StateError('Failed to render PDF page image');
+        if (asPngPreview) {
+          final png = await image.toByteData(format: ui.ImageByteFormat.png);
+          if (png == null) {
+            throw StateError('Failed to render PDF preview page');
+          }
+          encodedPages.add(png.buffer.asUint8List());
+        } else {
+          final rgba =
+              await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+          if (rgba == null) {
+            throw StateError('Failed to render PDF page image');
+          }
+          final rgb = _rgbaToOpaqueRgb(rgba.buffer.asUint8List());
+          encodedPages.add(packBitsRleEncode(rgb));
         }
-        final rgb = _rgbaToOpaqueRgb(rgba.buffer.asUint8List());
-        encodedPages.add(packBitsRleEncode(rgb));
       } finally {
         image.dispose();
       }
     }
 
-    return buildPdfFromRleImages(
-      encodedPages: encodedPages,
-      imageWidthPx: pageWidthPx,
-      imageHeightPx: pageHeightPx,
-    );
+    return encodedPages;
   }
 
   static List<_RenderedRowSpec> _layoutRows({
@@ -616,6 +771,7 @@ class NoteExportService {
     required Rect rect,
     required String title,
     required _ExportPalette palette,
+    String? timestampLabel,
   }) {
     final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(20));
     canvas.drawRRect(rrect, Paint()..color = palette.cardBg);
@@ -652,9 +808,34 @@ class NoteExportService {
       ),
     );
 
+    double rightReserved = 22.0;
+    if (timestampLabel != null && timestampLabel.isNotEmpty) {
+      final dateTp = TextPainter(
+        text: TextSpan(
+          text: timestampLabel,
+          style: TextStyle(
+            color: palette.mutedText,
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        maxLines: 1,
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: rect.width * 0.36);
+      dateTp.paint(
+        canvas,
+        Offset(
+          rect.right - 22 - dateTp.width,
+          rect.top + (rect.height - dateTp.height) / 2,
+        ),
+      );
+      rightReserved = dateTp.width + 36.0;
+    }
+
     // Note title only (clean header without top total or line count)
     final double titleLeft = badgeRect.right + 18;
-    final double titleMaxW = math.max(120.0, rect.right - 22 - titleLeft);
+    final double titleMaxW =
+        math.max(120.0, rect.right - rightReserved - titleLeft);
     final titleTp = TextPainter(
       text: TextSpan(
         text: title,
@@ -1126,6 +1307,285 @@ class _ExportPalette {
       varText: const Color(0xFF64D2FF),
       accentColor: Color(theme.keypadMenuColor),
       negativeText: Color(theme.editorNegativeText),
+    );
+  }
+}
+
+class _ExportPreviewSheet extends StatefulWidget {
+  final NoteExportFormat format;
+  final String defaultTitle;
+  final String noteText;
+  final SheetEvalResult evalResult;
+  final AppSettings settings;
+  final CalcThemeColors theme;
+  final CalcEngine calcEngine;
+  final Set<String> knownVars;
+  final List<UserConstant> userConstants;
+  final List<UserFunction> userFunctions;
+  final bool initialToWhatsApp;
+  final Future<void> Function(bool includeDate, String businessHeader)?
+      onSavePreferences;
+
+  const _ExportPreviewSheet({
+    required this.format,
+    required this.defaultTitle,
+    required this.noteText,
+    required this.evalResult,
+    required this.settings,
+    required this.theme,
+    required this.calcEngine,
+    required this.knownVars,
+    required this.userConstants,
+    required this.userFunctions,
+    required this.initialToWhatsApp,
+    this.onSavePreferences,
+  });
+
+  @override
+  State<_ExportPreviewSheet> createState() => _ExportPreviewSheetState();
+}
+
+class _ExportPreviewSheetState extends State<_ExportPreviewSheet> {
+  late TextEditingController _headerCtrl;
+  late bool _includeDate;
+  final DateTime _previewTimestamp = DateTime.now();
+  List<Uint8List>? _pages;
+  bool _loading = true;
+  bool _exporting = false;
+  int _renderSeq = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    final savedCustom = widget.settings.exportBusinessHeader.trim();
+    _headerCtrl = TextEditingController(
+      text: savedCustom.isNotEmpty ? savedCustom : widget.defaultTitle,
+    );
+    _includeDate = widget.settings.exportIncludeDate;
+    _rebuildPreview();
+  }
+
+  @override
+  void dispose() {
+    _headerCtrl.dispose();
+    super.dispose();
+  }
+
+  String get _effectiveTitle {
+    final raw = _headerCtrl.text.trim();
+    return raw.isEmpty ? widget.defaultTitle : raw;
+  }
+
+  Future<void> _rebuildPreview() async {
+    final seq = ++_renderSeq;
+    setState(() => _loading = true);
+    try {
+      final rendered = await NoteExportService.renderExportPreviewPages(
+        format: widget.format,
+        title: _effectiveTitle,
+        noteText: widget.noteText,
+        evalResult: widget.evalResult,
+        settings: widget.settings,
+        theme: widget.theme,
+        calcEngine: widget.calcEngine,
+        knownVars: widget.knownVars,
+        userConstants: widget.userConstants,
+        userFunctions: widget.userFunctions,
+        includeTimestamp: _includeDate,
+        exportTimestamp: _previewTimestamp,
+      );
+      if (!mounted || seq != _renderSeq) return;
+      setState(() {
+        _pages = rendered;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted || seq != _renderSeq) return;
+      setState(() {
+        _pages = null;
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _exportNow({required bool toWhatsApp}) async {
+    if (_exporting) return;
+    setState(() => _exporting = true);
+    final chosenHeader = _headerCtrl.text.trim();
+    final persistCustom =
+        chosenHeader == widget.defaultTitle.trim() ? '' : chosenHeader;
+    await widget.onSavePreferences?.call(_includeDate, persistCustom);
+
+    final effTitle = _effectiveTitle;
+    String status = 'error';
+    try {
+      status = await NoteExportService.exportAndShareNote(
+        format: widget.format,
+        title: effTitle,
+        noteText: widget.noteText,
+        evalResult: widget.evalResult,
+        settings: widget.settings,
+        theme: widget.theme,
+        calcEngine: widget.calcEngine,
+        knownVars: widget.knownVars,
+        userConstants: widget.userConstants,
+        userFunctions: widget.userFunctions,
+        toWhatsApp: toWhatsApp,
+        includeTimestamp: _includeDate,
+        exportTimestamp: _previewTimestamp,
+      );
+    } catch (_) {
+      status = 'error';
+    }
+    if (!mounted) return;
+    Navigator.of(context).pop(
+      (status: status, title: effTitle, toWhatsApp: toWhatsApp),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isPng = widget.format == NoteExportFormat.png;
+    final pageCount = _pages?.length ?? 1;
+    final formatTitle = isPng
+        ? 'Image (PNG) Preview'
+        : 'A4 PDF Preview${pageCount > 1 ? ' ($pageCount pages)' : ''}';
+
+    return FractionallySizedBox(
+      heightFactor: 0.9,
+      child: Scaffold(
+        key: const Key('export_preview_sheet'),
+        appBar: AppBar(
+          leading: IconButton(
+            icon: const Icon(Icons.close),
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+          title: Text(formatTitle),
+          elevation: 0,
+        ),
+        body: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      key: const Key('export_header_title_field'),
+                      controller: _headerCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Header / Shop Name',
+                        isDense: true,
+                        border: OutlineInputBorder(),
+                      ),
+                      onSubmitted: (_) => _rebuildPreview(),
+                      onChanged: (_) => _rebuildPreview(),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  FilterChip(
+                    key: const Key('export_include_date_chip'),
+                    label: const Text('Date'),
+                    selected: _includeDate,
+                    onSelected: (v) {
+                      setState(() => _includeDate = v);
+                      _rebuildPreview();
+                    },
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : (_pages == null || _pages!.isEmpty)
+                      ? const Center(
+                          child: Text('Unable to render export preview.'),
+                        )
+                      : ListView.separated(
+                          padding: const EdgeInsets.all(16),
+                          itemCount: _pages!.length,
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(height: 16),
+                          itemBuilder: (_, idx) => Column(
+                            children: [
+                              if (_pages!.length > 1)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 6),
+                                  child: Text(
+                                    'Page ${idx + 1} of ${_pages!.length}',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                              Container(
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .outlineVariant,
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withAlpha(24),
+                                      blurRadius: 12,
+                                      offset: const Offset(0, 4),
+                                    ),
+                                  ],
+                                ),
+                                clipBehavior: Clip.antiAlias,
+                                child: Image.memory(
+                                  _pages![idx],
+                                  fit: BoxFit.contain,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+            ),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        key: const Key('export_preview_share_btn'),
+                        onPressed:
+                            _exporting ? null : () => _exportNow(toWhatsApp: false),
+                        icon: const Icon(Icons.share_rounded, size: 18),
+                        label: Text(isPng ? 'Share Image' : 'Share PDF'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: FilledButton.icon(
+                        key: const Key('export_preview_whatsapp_btn'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF25D366),
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed:
+                            _exporting ? null : () => _exportNow(toWhatsApp: true),
+                        icon: const Icon(Icons.chat_rounded, size: 18),
+                        label: const Text('WhatsApp'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
