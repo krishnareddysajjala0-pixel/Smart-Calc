@@ -15,9 +15,81 @@ class VoiceMathFormatter {
     return VoiceNumberNormalizer.selectBestCandidate(candidates);
   }
 
+  static const Map<String, String> _exactSymbolCommands = {
+    'plus': '+',
+    'add': '+',
+    'minus': '-',
+    'subtract': '-',
+    'into': '*',
+    'in to': '*',
+    'multiply': '*',
+    'multiply by': '*',
+    'multiplied by': '*',
+    'times': '*',
+    'by': '/',
+    'divide': '/',
+    'divide by': '/',
+    'divided by': '/',
+    'slash': '/',
+    'over': '/',
+    'percent': '%',
+    'per cent': '%',
+    'percentage': '%',
+    'comma': ',',
+    'kama': ',',
+    'kamma': ',',
+    'caama': ',',
+    'less than': '<',
+    'greater than': '>',
+    'less than or equal to': '<=',
+    'less than equal to': '<=',
+    'greater than or equal to': '>=',
+    'greater than equal to': '>=',
+    'equal': '=',
+    'equals': '=',
+    'equal to': '=',
+    'equals to': '=',
+    'not equal': '!=',
+    'not equals': '!=',
+    'not equal to': '!=',
+    'point': '.',
+    'dot': '.',
+    'decimal': '.',
+    'open bracket': '(',
+    'left bracket': '(',
+    'bracket open': '(',
+    'open parenthesis': '(',
+    'left parenthesis': '(',
+    'close bracket': ')',
+    'right bracket': ')',
+    'bracket close': ')',
+    'close parenthesis': ')',
+    'right parenthesis': ')',
+    'power': '^',
+    'caret': '^',
+    'colon': ':',
+    'semicolon': ';',
+    'semi colon': ';',
+    'hash': '#',
+    'hashtag': '#',
+    'dollar': '\$',
+    'rupee': '₹',
+    'rupees': '₹',
+    'new line': '\n',
+    'next line': '\n',
+  };
+
   static String formatSpeechToNoteText(String raw) {
     var text = raw.trim();
     if (text.isEmpty) return '';
+
+    final commandKey = text
+        .toLowerCase()
+        .replaceAll(RegExp(r'[.?!]+$'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    final exactCmd = _exactSymbolCommands[commandKey];
+    if (exactCmd != null) return exactCmd;
 
     // Normalize native Unicode script digits and spoken number words in any
     // language before applying symbol/percent rewrites.
@@ -29,42 +101,109 @@ class VoiceMathFormatter {
       '\n',
     );
 
-    // Parentheses
+    // Parentheses / brackets
     text = text.replaceAll(
-      RegExp(r'\b(?:open|left) parenthesis\b\s*', caseSensitive: false),
+      RegExp(
+          r'\b(?:(?:open|left)\s+(?:parenthesis|bracket)|(?:bracket|parenthesis)\s+open)\b\s*',
+          caseSensitive: false),
       '(',
     );
     text = text.replaceAll(
-      RegExp(r'\s*\b(?:close|right) parenthesis\b', caseSensitive: false),
+      RegExp(
+          r'\s*\b(?:(?:close|right)\s+(?:parenthesis|bracket)|(?:bracket|parenthesis)\s+close)\b',
+          caseSensitive: false),
       ')',
+    );
+
+    // Comparison & comma operators (handles 'kama'/'comma', 'less than', 'greater than')
+    text = text.replaceAll(
+      RegExp(
+          r'\s*\b(?:less than or equal to|less than equal to)\b\s*',
+          caseSensitive: false),
+      ' <= ',
+    );
+    text = text.replaceAll(
+      RegExp(
+          r'\s*\b(?:greater than or equal to|greater than equal to)\b\s*',
+          caseSensitive: false),
+      ' >= ',
+    );
+    text = text.replaceAll(
+      RegExp(r'\s*\b(?:not equal to|not equals|not equal)\b\s*',
+          caseSensitive: false),
+      ' != ',
+    );
+    text = text.replaceAll(
+      RegExp(r'\s*\bless than\b\s*', caseSensitive: false),
+      ' < ',
+    );
+    text = text.replaceAll(
+      RegExp(r'\s*\bgreater than\b\s*', caseSensitive: false),
+      ' > ',
+    );
+    text = text.replaceAll(
+      RegExp(r'\s*\b(?:comma|kama|kamma|caama)\b\s*', caseSensitive: false),
+      ', ',
     );
 
     // Percentages attached to preceding number or ')'
     text = text.replaceAllMapped(
-      RegExp(r'(\d|\))\s*\bper\s?cent\b', caseSensitive: false),
+      RegExp(r'(\d|\))\s*\b(?:per\s?cent|percentage|percent)\b',
+          caseSensitive: false),
       (m) => '${m.group(1)}%',
     );
 
-    // Arithmetic operators
+    // Division: unambiguous forms + numeric context 'by' (e.g. '100 by 5')
     text = text.replaceAllMapped(
-      RegExp(r'(\S)\s+\bdivided by\b\s+', caseSensitive: false),
+      RegExp(r'(\S)\s+\b(?:divided by|divide by|divide)\b\s*',
+          caseSensitive: false),
       (m) => '${m.group(1)} / ',
     );
+    text = text.replaceAllMapped(
+      RegExp(
+          r'(\d|\)|\$|#|₹|€|£|¥|%)\s+\bby\b\s+(?=\d|\(|\$|#|₹|€|£|¥)',
+          caseSensitive: false),
+      (m) => '${m.group(1)} / ',
+    );
+    text = text.replaceAllMapped(
+      RegExp(r'(\d|\)|\$|#|₹|€|£|¥|%)\s+\bby\b\s*$', caseSensitive: false),
+      (m) => '${m.group(1)} /',
+    );
     text = text.replaceAll(
-      RegExp(r'\bmultiplied by\b', caseSensitive: false),
+      RegExp(r'^\s*\bby\b\s+(?=\d|\(|\$|#|₹|€|£|¥)', caseSensitive: false),
+      '/ ',
+    );
+
+    // Multiplication: unambiguous forms + numeric context 'into'/'in to'/'times'
+    text = text.replaceAll(
+      RegExp(r'\b(?:multiplied by|multiply by|multiply)\b',
+          caseSensitive: false),
       '*',
     );
     text = text.replaceAllMapped(
-      RegExp(r'(\d|\)|\$|#)\s+\btimes\b\s+(?=\d|\(|\$|#)',
+      RegExp(
+          r'(\d|\)|\$|#|₹|€|£|¥|%)\s+\b(?:times|into|in to)\b\s+(?=\d|\(|\$|#|₹|€|£|¥)',
           caseSensitive: false),
       (m) => '${m.group(1)} * ',
     );
+    text = text.replaceAllMapped(
+      RegExp(r'(\d|\)|\$|#|₹|€|£|¥|%)\s+\b(?:times|into|in to)\b\s*$',
+          caseSensitive: false),
+      (m) => '${m.group(1)} *',
+    );
+    text = text.replaceAll(
+      RegExp(r'^\s*\b(?:times|into|in to)\b\s+(?=\d|\(|\$|#|₹|€|£|¥)',
+          caseSensitive: false),
+      '* ',
+    );
+
     text = text.replaceAll(
       RegExp(r'\bplus\b', caseSensitive: false),
       '+',
     );
     text = text.replaceAllMapped(
-      RegExp(r'(\d|\)|\$|#)\s+\bminus\b\s+(?=\d|\(|\$|#)',
+      RegExp(
+          r'(\d|\)|\$|#|₹|€|£|¥|%)\s+\bminus\b\s+(?=\d|\(|\$|#|₹|€|£|¥)',
           caseSensitive: false),
       (m) => '${m.group(1)} - ',
     );
@@ -73,14 +212,24 @@ class VoiceMathFormatter {
       '-',
     );
     text = text.replaceAllMapped(
-      RegExp(r'(\S)\s+\bequals\b', caseSensitive: false),
+      RegExp(
+          r'(\d|\)|\$|#|₹|€|£|¥|%)\s+\b(?:raised to|to the power of|power)\b\s+(?=\d|\(|\$|#|₹|€|£|¥)',
+          caseSensitive: false),
+      (m) => '${m.group(1)} ^ ',
+    );
+    text = text.replaceAllMapped(
+      RegExp(r'(\S)\s+\b(?:equals to|equal to|equals)\b',
+          caseSensitive: false),
       (m) => '${m.group(1)} =',
     );
 
     // Collapse repeated spaces on each line without collapsing newlines
     final lines = text
         .split('\n')
-        .map((line) => line.replaceAll(RegExp(r'[ \t]{2,}'), ' ').trim())
+        .map((line) => line
+            .replaceAll(RegExp(r'[ \t]{2,}'), ' ')
+            .replaceAll(RegExp(r'\s+,'), ',')
+            .trim())
         .toList();
     return lines.join('\n').trim();
   }

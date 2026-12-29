@@ -699,16 +699,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ? val.selection.end.clamp(0, text.length)
         : text.length;
     final before = start > 0 ? text[start - 1] : '';
+    const noLeadingFor = {'\n', '%', ',', '.', ')', ':'};
+    const noTrailingFor = {'\n', ' ', '(', '.'};
     final needsLeadingSpace = before.isNotEmpty &&
         before != ' ' &&
         before != '\n' &&
         before != '(' &&
-        !spokenText.startsWith('\n') &&
-        !spokenText.startsWith('%');
+        !noLeadingFor.any(spokenText.startsWith);
     final after = end < text.length ? text[end] : '';
-    final needsTrailingSpace = !spokenText.endsWith('\n') &&
-        !spokenText.endsWith(' ') &&
-        !spokenText.endsWith('(') &&
+    final needsTrailingSpace = !noTrailingFor.any(spokenText.endsWith) &&
         after != ' ';
     final insertText =
         '${needsLeadingSpace ? ' ' : ''}$spokenText${needsTrailingSpace ? ' ' : ''}';

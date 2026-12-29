@@ -318,6 +318,42 @@ void main() {
       VoiceMathFormatter.formatSpeechToNoteText('dinner for friends to share'),
       'dinner for friends to share',
     );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('500 into 3 by 2'),
+      '500 * 3 / 2',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('sum(10 kama 20 comma 30)'),
+      'sum(10, 20, 30)',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('5 less than 10'),
+      '5 < 10',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('10 greater than 5'),
+      '10 > 5',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('into'),
+      '*',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('by'),
+      '/',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('kama.'),
+      ',',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('less than'),
+      '<',
+    );
+    expect(
+      VoiceMathFormatter.formatSpeechToNoteText('paid by card and went into shop'),
+      'paid by card and went into shop',
+    );
   });
 
   test('SavedNoteFile & DraftNote persist attached voice memos across save/open',
