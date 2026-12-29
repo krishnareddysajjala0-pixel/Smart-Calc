@@ -66,9 +66,9 @@ Output path when run on an unrestricted build host / CI runner:
 ## 6. Release Notes (`v1.2.3`, `versionCode = 6`) — Ready to Paste (≤ 500 chars)
 ```xml
 <en-US>
-• Added top bar currency selector (defaults to ₹ INR) with auto regional number formatting across 160+ currencies.
-• Added toolbar Undo/Redo, Bold ("B") toggle, long-press Total copy & quick Result copy.
-• Default calculations round to 2 decimals; added PNG/PDF Print Preview & WhatsApp Image/PDF share.
-• Added Saved Files search, Pin to top & Total previews, plus voice language switcher.
+• Top bar currency selector (defaults to ₹ INR) with auto regional number formatting across 160+ currencies.
+• Toolbar Undo/Redo, Bold ("B"), long-press Total copy & quick Result copy; defaults round to 2 decimals.
+• Live PNG/A4 PDF Print Preview (shop header & date) + Text/Image/PDF in Share to WhatsApp.
+• Saved Files search, pinning & Total previews; voice language switcher & spoken symbols (into, by, comma, <, >).
 </en-US>
 ```
