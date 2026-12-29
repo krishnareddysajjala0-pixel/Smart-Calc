@@ -188,8 +188,9 @@ class NoteExportService {
   }) async {
     const double width = 1080.0;
     const double outerPad = 40.0;
-    const double headerH = 128.0;
-    const double footerH = 92.0;
+    const double headerH = 88.0;
+    const double grandTotalCardH = 72.0;
+    const double brandFooterH = 38.0;
     final palette = _ExportPalette.fromTheme(theme, printFriendly: false);
 
     final rows = _layoutRows(
@@ -210,8 +211,15 @@ class NoteExportService {
     final double bodyHeight =
         rows.fold<double>(28.0, (sum, r) => sum + r.height) + 18.0;
     final double totalHeight = math.max(
-      480.0,
-      outerPad * 2 + headerH + 20.0 + bodyHeight + 18.0 + footerH,
+      460.0,
+      outerPad * 2 +
+          headerH +
+          18.0 +
+          bodyHeight +
+          16.0 +
+          grandTotalCardH +
+          10.0 +
+          brandFooterH,
     );
 
     final recorder = ui.PictureRecorder();
@@ -231,12 +239,10 @@ class NoteExportService {
       canvas: canvas,
       rect: Rect.fromLTWH(outerPad, outerPad, contentW, headerH),
       title: title.trim().isEmpty ? 'Smart Calc Note' : title.trim(),
-      formattedTotal: evalResult.formattedTotal,
-      lineCount: rows.where((r) => r.showLineNumber).length,
       palette: palette,
     );
 
-    final double sheetTop = outerPad + headerH + 20.0;
+    final double sheetTop = outerPad + headerH + 18.0;
     final sheetRect = Rect.fromLTWH(outerPad, sheetTop, contentW, bodyHeight);
     _drawSheetCardBackground(canvas, sheetRect, palette);
 
@@ -256,15 +262,23 @@ class NoteExportService {
       curY += rows[i].height;
     }
 
+    final double totalTop = sheetTop + bodyHeight + 16.0;
+    _drawGrandTotalCard(
+      canvas: canvas,
+      rect: Rect.fromLTWH(outerPad, totalTop, contentW, grandTotalCardH),
+      formattedTotal: evalResult.formattedTotal,
+      palette: palette,
+    );
+
     _drawFooterCard(
       canvas: canvas,
       rect: Rect.fromLTWH(
         outerPad,
-        sheetTop + bodyHeight + 18.0,
+        totalTop + grandTotalCardH + 10.0,
         contentW,
-        footerH,
+        brandFooterH,
       ),
-      formattedTotal: evalResult.formattedTotal,
+      formattedTotal: '',
       palette: palette,
       pageLabel: 'Smart Calc',
     );
@@ -299,7 +313,7 @@ class NoteExportService {
     const int pageWidthPx = 992; // A4 ratio @ 120 DPI
     const int pageHeightPx = 1403;
     const double outerPad = 48.0;
-    const double headerH = 114.0;
+    const double headerH = 88.0;
     const double grandTotalCardH = 66.0;
     const double pageFooterH = 34.0;
     const double contentW = pageWidthPx - outerPad * 2;
@@ -366,7 +380,6 @@ class NoteExportService {
 
     final encodedPages = <Uint8List>[];
     final cleanTitle = title.trim().isEmpty ? 'Smart Calc Note' : title.trim();
-    final activeLinesCount = rows.where((r) => r.showLineNumber).length;
 
     for (int p = 0; p < pages.length; p++) {
       final pageRows = pages[p];
@@ -388,8 +401,6 @@ class NoteExportService {
           canvas: canvas,
           rect: Rect.fromLTWH(outerPad, outerPad, contentW, headerH),
           title: cleanTitle,
-          formattedTotal: evalResult.formattedTotal,
-          lineCount: activeLinesCount,
           palette: palette,
         );
         sheetTop = outerPad + headerH + 18.0;
@@ -441,7 +452,7 @@ class NoteExportService {
       }
 
       if (isLastPage) {
-        _drawPdfGrandTotalCard(
+        _drawGrandTotalCard(
           canvas: canvas,
           rect: Rect.fromLTWH(
             outerPad,
@@ -604,8 +615,6 @@ class NoteExportService {
     required Canvas canvas,
     required Rect rect,
     required String title,
-    required String formattedTotal,
-    required int lineCount,
     required _ExportPalette palette,
   }) {
     final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(20));
@@ -620,8 +629,8 @@ class NoteExportService {
 
     // Orange '=' emblem
     final badgeRect = RRect.fromRectAndRadius(
-      Rect.fromLTWH(rect.left + 22, rect.top + (rect.height - 52) / 2, 52, 52),
-      const Radius.circular(14),
+      Rect.fromLTWH(rect.left + 22, rect.top + (rect.height - 48) / 2, 48, 48),
+      const Radius.circular(13),
     );
     canvas.drawRRect(badgeRect, Paint()..color = const Color(0xFFFF8A00));
     final eqTp = TextPainter(
@@ -629,7 +638,7 @@ class NoteExportService {
         text: '=',
         style: TextStyle(
           color: Colors.white,
-          fontSize: 32,
+          fontSize: 30,
           fontWeight: FontWeight.w800,
         ),
       ),
@@ -643,46 +652,9 @@ class NoteExportService {
       ),
     );
 
-    // Total pill on the right
-    final totalText = 'Total: $formattedTotal';
-    final totalTp = TextPainter(
-      text: TextSpan(
-        text: totalText,
-        style: TextStyle(
-          color: palette.accentColor,
-          fontSize: 24,
-          fontWeight: FontWeight.w800,
-        ),
-      ),
-      maxLines: 1,
-      textDirection: TextDirection.ltr,
-    )..layout(maxWidth: rect.width * 0.42);
-    final double pillW = totalTp.width + 32;
-    const double pillH = 48.0;
-    final pillRect = RRect.fromRectAndRadius(
-      Rect.fromLTWH(
-        rect.right - 22 - pillW,
-        rect.top + (rect.height - pillH) / 2,
-        pillW,
-        pillH,
-      ),
-      const Radius.circular(24),
-    );
-    canvas.drawRRect(
-      pillRect,
-      Paint()..color = palette.accentColor.withAlpha(28),
-    );
-    totalTp.paint(
-      canvas,
-      Offset(
-        pillRect.left + 16,
-        pillRect.top + (pillH - totalTp.height) / 2,
-      ),
-    );
-
-    // Title & subtitle on the left
+    // Note title only (clean header without top total or line count)
     final double titleLeft = badgeRect.right + 18;
-    final double titleMaxW = math.max(120.0, pillRect.left - 16 - titleLeft);
+    final double titleMaxW = math.max(120.0, rect.right - 22 - titleLeft);
     final titleTp = TextPainter(
       text: TextSpan(
         text: title,
@@ -697,23 +669,10 @@ class NoteExportService {
       textDirection: TextDirection.ltr,
     )..layout(maxWidth: titleMaxW);
 
-    final subTp = TextPainter(
-      text: TextSpan(
-        text: '$lineCount active line${lineCount == 1 ? '' : 's'}',
-        style: TextStyle(
-          color: palette.mutedText,
-          fontSize: 19,
-          fontWeight: FontWeight.w500,
-        ),
-      ),
-      maxLines: 1,
-      textDirection: TextDirection.ltr,
-    )..layout(maxWidth: titleMaxW);
-
-    final double stackTop =
-        rect.top + (rect.height - (titleTp.height + 4 + subTp.height)) / 2;
-    titleTp.paint(canvas, Offset(titleLeft, stackTop));
-    subTp.paint(canvas, Offset(titleLeft, stackTop + titleTp.height + 4));
+    titleTp.paint(
+      canvas,
+      Offset(titleLeft, rect.top + (rect.height - titleTp.height) / 2),
+    );
   }
 
   static void _drawSheetCardBackground(
@@ -838,7 +797,7 @@ class NoteExportService {
     }
   }
 
-  static void _drawPdfGrandTotalCard({
+  static void _drawGrandTotalCard({
     required Canvas canvas,
     required Rect rect,
     required String formattedTotal,

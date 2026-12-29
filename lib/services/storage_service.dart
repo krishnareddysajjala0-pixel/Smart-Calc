@@ -40,6 +40,7 @@ class StorageSnapshot {
 
 class StorageService {
   static const _kSettings = 'krishcalc_settings_v1';
+  static const _kDecimalsMigrated2dpV3 = 'krishcalc_decimals_2dp_v3';
   static const _kKeypads = 'krishcalc_keypads_v1';
   static const _kKeypadsMigratedDeleteTopV2 = 'krishcalc_keypads_delete_top_v2';
   static const _kFolders = 'krishcalc_folders_v1';
@@ -65,6 +66,13 @@ class StorageService {
         settings = AppSettings.fromJson(
             json.decode(settingsRaw) as Map<String, dynamic>);
       } catch (_) {}
+    }
+    if (!(prefs.getBool(_kDecimalsMigrated2dpV3) ?? false)) {
+      await prefs.setBool(_kDecimalsMigrated2dpV3, true);
+      if (settingsRaw != null && settings.decimalPlaces == 7) {
+        settings = settings.copyWith(decimalPlaces: 2);
+        await prefs.setString(_kSettings, json.encode(settings.toJson()));
+      }
     }
 
     List<KeypadPageConfig> keypads = KeypadActionCatalog.defaultKeypads();

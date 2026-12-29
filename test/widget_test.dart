@@ -9,6 +9,7 @@ import 'package:krishcalc/models/app_settings.dart';
 import 'package:krishcalc/models/note_models.dart';
 import 'package:krishcalc/models/theme_presets.dart';
 import 'package:krishcalc/services/note_export_service.dart';
+import 'package:krishcalc/services/storage_service.dart';
 import 'package:krishcalc/services/voice_number_normalizer.dart';
 import 'package:krishcalc/services/voice_service.dart';
 import 'package:krishcalc/state/app_controller.dart';
@@ -1047,12 +1048,14 @@ void main() {
     expect(line2Finder, findsOneWidget);
     expect(line3Finder, findsOneWidget);
     expect(find.text('46.31'), findsOneWidget);
-    expect(find.text('37,896.3506802'), findsOneWidget);
+    expect(find.text('39,562.08'), findsOneWidget);
+    expect(find.text('37,896.35'), findsOneWidget);
+    expect(find.text('Total: 77,504.74'), findsOneWidget);
 
     final y1 = tester.getTopLeft(line1Finder).dy;
     final y2 = tester.getTopLeft(line2Finder).dy;
     final y3 = tester.getTopLeft(line3Finder).dy;
-    final res3Y = tester.getTopLeft(find.text('37,896.3506802')).dy;
+    final res3Y = tester.getTopLeft(find.text('37,896.35')).dy;
 
     // Line 1 wraps across multiple rows, pushing '2' cleanly below all wrapped rows.
     expect(y2 - y1, greaterThan(70.0));
@@ -1153,8 +1156,19 @@ void main() {
       return count;
     }
 
-    expect(tintedRowsInRange(325, 440), greaterThan(35));
+    expect(tintedRowsInRange(295, 405), greaterThan(35));
     expect(tintedRowsInRange(1220, 1340), 0);
+    // Top header card must NOT contain orange Total pill fill rows (top 48..136).
+    expect(tintedRowsInRange(48, 136), 0);
+
+    // Verify default 2-decimal rounding & legacy 7-decimal settings migration
+    expect(const AppSettings().decimalPlaces, 2);
+    expect(AppSettings.fromJson(const {}).decimalPlaces, 2);
+    SharedPreferences.setMockInitialValues({
+      'krishcalc_settings_v1': jsonEncode({'decimalPlaces': 7}),
+    });
+    final migratedSnap = await StorageService().loadAll();
+    expect(migratedSnap.settings.decimalPlaces, 2);
 
     // 3. Export menu UI shows Share as Image (PNG) and Share as PDF
     tester.view.physicalSize = const Size(412, 915);

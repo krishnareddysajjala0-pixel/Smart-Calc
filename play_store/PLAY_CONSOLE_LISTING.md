@@ -66,9 +66,9 @@ Output path when run on an unrestricted build host / CI runner:
 ## 6. Release Notes (`v1.2.2`, `versionCode = 5`) — Ready to Paste (≤ 500 chars)
 ```xml
 <en-US>
-• Fixed serial number & result row alignment on Android phones with Bold Text or custom display fonts.
+• Fixed serial number & result alignment on Android phones with Bold Text or custom display fonts.
 • Empty lines stay unnumbered while keeping serial numbers sequential (1, 2, 3...) without gaps.
-• Added Bold text toggle while typing (toolbar "B" & Editor Settings).
+• Default calculations round to 2 decimal places; added Bold text toggle while typing (toolbar "B").
 • Added Image (PNG) & A4 PDF export (Grand Total below table), plus Text/Image/PDF in Share to WhatsApp.
 </en-US>
 ```
