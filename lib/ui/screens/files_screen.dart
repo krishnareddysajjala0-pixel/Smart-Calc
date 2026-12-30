@@ -206,10 +206,26 @@ class _FilesScreenState extends State<FilesScreen>
           labelColor: Color(theme.actionBarText),
           unselectedLabelColor: Color(theme.actionBarText).withAlpha(180),
           indicatorColor: Color(theme.actionBarText),
+          labelPadding: const EdgeInsets.symmetric(horizontal: 6),
           tabs: const [
-            Tab(text: 'Saved Files'),
-            Tab(text: 'Drafts'),
-            Tab(text: 'Trash / Recover'),
+            Tab(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text('Saved Files'),
+              ),
+            ),
+            Tab(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text('Drafts'),
+              ),
+            ),
+            Tab(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text('Trash / Recover'),
+              ),
+            ),
           ],
         ),
       ),
@@ -417,7 +433,7 @@ class _FilesScreenState extends State<FilesScreen>
                             ],
                           ),
                           subtitle: Text(
-                            'Updated ${DateFormat('MMM d, HH:mm').format(file.updatedAt)} • ${file.history.length} versions${file.voiceMemos.isNotEmpty ? ' • ${file.voiceMemos.length} audio' : ''}',
+                            'Updated ${DateFormat('MMM d, HH:mm').format(file.updatedAt)} • ${file.history.length} ${file.history.length == 1 ? 'version' : 'versions'}${file.voiceMemos.isNotEmpty ? ' • ${file.voiceMemos.length} audio' : ''}',
                           ),
                           onTap: () async {
                             await widget.controller.openFile(file);
@@ -707,7 +723,8 @@ class _FilesScreenState extends State<FilesScreen>
         return ListTile(
           leading: const Icon(Icons.restore_from_trash),
           title: Text(f.title),
-          subtitle: Text('${f.history.length} saved versions'),
+          subtitle: Text(
+              '${f.history.length} saved ${f.history.length == 1 ? 'version' : 'versions'}'),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [

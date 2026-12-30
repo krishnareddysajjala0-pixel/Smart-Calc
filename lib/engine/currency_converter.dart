@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import '../models/app_settings.dart';
 
@@ -321,6 +322,17 @@ class CurrencyConverterEngine {
   static String symbolForCode(String code) {
     final clean = code.trim().toUpperCase();
     if (clean.isEmpty || clean == 'NONE') return '';
+    if (kIsWeb) {
+      // Avoid Arabic/Indic glyphs on Web until fallback fonts finish loading.
+      const webSafeOverrides = {
+        'AED': 'AED',
+        'SAR': 'SAR',
+        'BDT': 'Tk',
+      };
+      if (webSafeOverrides.containsKey(clean)) {
+        return webSafeOverrides[clean]!;
+      }
+    }
     return codeToSymbol[clean] ?? clean;
   }
 

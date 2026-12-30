@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import '../../engine/calc_engine.dart';
 import '../../engine/currency_converter.dart';
@@ -152,19 +153,27 @@ class _CurrencyPickerSheetState extends State<_CurrencyPickerSheet> {
                         backgroundColor: selected
                             ? const Color(0xFFFF9500).withAlpha(38)
                             : Colors.grey.withAlpha(24),
-                        child: Text(
-                          c.symbol.length <= 3 ? c.symbol : c.flag,
-                          style: TextStyle(
-                            fontSize: c.symbol.length <= 2 ? 17 : 12,
-                            fontWeight: FontWeight.w800,
-                            color: selected
-                                ? const Color(0xFFE67E00)
-                                : Theme.of(context).colorScheme.onSurface,
+                        child: Padding(
+                          padding: const EdgeInsets.all(4),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              c.symbol.length <= 3 ? c.symbol : c.code,
+                              style: TextStyle(
+                                fontSize: c.symbol.length <= 2 ? 17 : 12,
+                                fontWeight: FontWeight.w800,
+                                color: selected
+                                    ? const Color(0xFFE67E00)
+                                    : Theme.of(context).colorScheme.onSurface,
+                              ),
+                            ),
                           ),
                         ),
                       ),
                       title: Text(
-                        '${c.flag}  ${c.code} — ${c.description}',
+                        kIsWeb
+                            ? '${c.code} — ${c.description}'
+                            : '${c.flag}  ${c.code} — ${c.description}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
@@ -561,7 +562,9 @@ class _CalculationSettingsPageState extends State<_CalculationSettingsPage> {
               final info = CurrencyConverterEngine.findByCode(code);
               final sym = CurrencyConverterEngine.symbolForCode(code);
               return info != null
-                  ? '${info.flag} ${info.code} — ${info.description} ($sym)'
+                  ? (kIsWeb
+                      ? '${info.code} — ${info.description} ($sym)'
+                      : '${info.flag} ${info.code} — ${info.description} ($sym)')
                   : '$code ($sym)';
             }()),
             onTap: () =>
@@ -912,149 +915,158 @@ class _KeypadSettingsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = controller.settings;
-    final theme = s.activeTheme(
-        MediaQuery.platformBrightnessOf(context) == Brightness.dark);
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (context, _) {
+        final s = controller.settings;
+        final theme = s.activeTheme(
+            MediaQuery.platformBrightnessOf(context) == Brightness.dark);
 
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Color(theme.actionBarBg),
-        foregroundColor: Color(theme.actionBarText),
-        title: const Text('Keypad Settings'),
-      ),
-      body: ListView(
-        children: [
-          ListTile(
-            leading: const Icon(Icons.tune),
-            title: const Text('Customize Keypad'),
-            subtitle: const Text('Order, enable/disable, or edit keypads'),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) =>
-                    CustomizeKeypadListScreen(controller: controller),
+        return Scaffold(
+          appBar: AppBar(
+            backgroundColor: Color(theme.actionBarBg),
+            foregroundColor: Color(theme.actionBarText),
+            title: const Text('Keypad Settings'),
+          ),
+          body: ListView(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.tune),
+                title: const Text('Customize Keypad'),
+                subtitle: const Text('Order, enable/disable, or edit keypads'),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        CustomizeKeypadListScreen(controller: controller),
+                  ),
+                ),
               ),
-            ),
-          ),
-          ListTile(
-            title: const Text('Key arrangement'),
-            subtitle: Text(s.keyArrangement == KeyArrangement.calculator
-                ? 'Calculator (7 8 9 top)'
-                : 'Phone (1 2 3 top)'),
-            onTap: () async {
-              final v = await _pickOption<KeyArrangement>(
-                context,
-                'Key arrangement',
-                const [
-                  _Opt(KeyArrangement.calculator, 'Calculator (7 8 9 top)'),
-                  _Opt(KeyArrangement.phone, 'Phone (1 2 3 top)'),
-                ],
-                s.keyArrangement,
-              );
-              if (v != null) {
-                controller.updateSettings(s.copyWith(keyArrangement: v));
-              }
-            },
-          ),
-          ListTile(
-            title: const Text('Button text size'),
-            subtitle: Text(s.buttonTextSize.name),
-            onTap: () async {
-              final v = await _pickOption<KeypadButtonSize>(
-                context,
-                'Button text size',
-                const [
-                  _Opt(KeypadButtonSize.small, 'Small'),
-                  _Opt(KeypadButtonSize.medium, 'Medium'),
-                  _Opt(KeypadButtonSize.large, 'Large'),
-                ],
-                s.buttonTextSize,
-              );
-              if (v != null) {
-                controller.updateSettings(s.copyWith(buttonTextSize: v));
-              }
-            },
-          ),
-          SwitchListTile(
-            title: const Text('Vibrate on touch'),
-            value: s.vibrateOnTouch,
-            onChanged: (v) =>
-                controller.updateSettings(s.copyWith(vibrateOnTouch: v)),
-          ),
-          SwitchListTile(
-            title: const Text('Play sound on touch'),
-            value: s.playSoundOnTouch,
-            onChanged: (v) =>
-                controller.updateSettings(s.copyWith(playSoundOnTouch: v)),
-          ),
-          ListTile(
-            title: const Text('Sub button caption'),
-            subtitle: Text(s.subButtonCaption == SubButtonCaption.operations
-                ? 'Show operations'
-                : 'Ellipsis mark (...)'),
-            onTap: () async {
-              final v = await _pickOption<SubButtonCaption>(
-                context,
-                'Sub button caption',
-                const [
-                  _Opt(SubButtonCaption.ellipsis, 'Ellipsis mark (...)'),
-                  _Opt(SubButtonCaption.operations, 'The operations'),
-                ],
-                s.subButtonCaption,
-              );
-              if (v != null) {
-                controller.updateSettings(s.copyWith(subButtonCaption: v));
-              }
-            },
-          ),
-          ListTile(
-            title: const Text('Sub button input method'),
-            subtitle: Text(s.subButtonInputMethod == SubButtonInputMethod.longTap
-                ? 'Long Tap'
-                : 'Swipe Up/Down'),
-            onTap: () async {
-              final v = await _pickOption<SubButtonInputMethod>(
-                context,
-                'Sub button input method',
-                const [
-                  _Opt(SubButtonInputMethod.longTap, 'Long Tap'),
-                  _Opt(SubButtonInputMethod.swipe, 'Swipe'),
-                ],
-                s.subButtonInputMethod,
-              );
-              if (v != null) {
-                controller.updateSettings(s.copyWith(subButtonInputMethod: v));
-              }
-            },
-          ),
-          SwitchListTile(
-            title: const Text('Use the popup keypad'),
-            subtitle:
-                const Text('Show parameter helper popup for functions'),
-            value: s.usePopupKeypad,
-            onChanged: (v) =>
-                controller.updateSettings(s.copyWith(usePopupKeypad: v)),
-          ),
-          SwitchListTile(
-            title: const Text('Fit the height to soft keyboard'),
-            value: s.fitHeightToSoftKeyboard,
-            onChanged: (v) => controller
-                .updateSettings(s.copyWith(fitHeightToSoftKeyboard: v)),
-          ),
-          if (!s.fitHeightToSoftKeyboard)
-            ListTile(
-              title: const Text('Percentage of height to the screen (%)'),
-              subtitle: Slider(
-                value: s.keypadHeightPercent,
-                min: 28,
-                max: 60,
-                divisions: 16,
-                label: '${s.keypadHeightPercent.round()}%',
+              ListTile(
+                title: const Text('Key arrangement'),
+                subtitle: Text(s.keyArrangement == KeyArrangement.calculator
+                    ? 'Calculator (7 8 9 top)'
+                    : 'Phone (1 2 3 top)'),
+                onTap: () async {
+                  final v = await _pickOption<KeyArrangement>(
+                    context,
+                    'Key arrangement',
+                    const [
+                      _Opt(KeyArrangement.calculator, 'Calculator (7 8 9 top)'),
+                      _Opt(KeyArrangement.phone, 'Phone (1 2 3 top)'),
+                    ],
+                    s.keyArrangement,
+                  );
+                  if (v != null) {
+                    controller.updateSettings(s.copyWith(keyArrangement: v));
+                  }
+                },
+              ),
+              ListTile(
+                title: const Text('Button text size'),
+                subtitle: Text(s.buttonTextSize.name),
+                onTap: () async {
+                  final v = await _pickOption<KeypadButtonSize>(
+                    context,
+                    'Button text size',
+                    const [
+                      _Opt(KeypadButtonSize.small, 'Small'),
+                      _Opt(KeypadButtonSize.medium, 'Medium'),
+                      _Opt(KeypadButtonSize.large, 'Large'),
+                    ],
+                    s.buttonTextSize,
+                  );
+                  if (v != null) {
+                    controller.updateSettings(s.copyWith(buttonTextSize: v));
+                  }
+                },
+              ),
+              if (!kIsWeb)
+                SwitchListTile(
+                  title: const Text('Vibrate on touch'),
+                  value: s.vibrateOnTouch,
+                  onChanged: (v) =>
+                      controller.updateSettings(s.copyWith(vibrateOnTouch: v)),
+                ),
+              SwitchListTile(
+                title: const Text('Play sound on touch'),
+                value: s.playSoundOnTouch,
                 onChanged: (v) =>
-                    controller.updateSettings(s.copyWith(keypadHeightPercent: v)),
+                    controller.updateSettings(s.copyWith(playSoundOnTouch: v)),
               ),
-            ),
-        ],
-      ),
+              ListTile(
+                title: const Text('Sub button caption'),
+                subtitle: Text(s.subButtonCaption == SubButtonCaption.operations
+                    ? 'Show operations'
+                    : 'Ellipsis mark (...)'),
+                onTap: () async {
+                  final v = await _pickOption<SubButtonCaption>(
+                    context,
+                    'Sub button caption',
+                    const [
+                      _Opt(SubButtonCaption.ellipsis, 'Ellipsis mark (...)'),
+                      _Opt(SubButtonCaption.operations, 'The operations'),
+                    ],
+                    s.subButtonCaption,
+                  );
+                  if (v != null) {
+                    controller.updateSettings(s.copyWith(subButtonCaption: v));
+                  }
+                },
+              ),
+              ListTile(
+                title: const Text('Sub button input method'),
+                subtitle: Text(
+                    s.subButtonInputMethod == SubButtonInputMethod.longTap
+                        ? 'Long Tap'
+                        : 'Swipe Up/Down'),
+                onTap: () async {
+                  final v = await _pickOption<SubButtonInputMethod>(
+                    context,
+                    'Sub button input method',
+                    const [
+                      _Opt(SubButtonInputMethod.longTap, 'Long Tap'),
+                      _Opt(SubButtonInputMethod.swipe, 'Swipe'),
+                    ],
+                    s.subButtonInputMethod,
+                  );
+                  if (v != null) {
+                    controller.updateSettings(
+                        s.copyWith(subButtonInputMethod: v));
+                  }
+                },
+              ),
+              SwitchListTile(
+                title: const Text('Use the popup keypad'),
+                subtitle:
+                    const Text('Show parameter helper popup for functions'),
+                value: s.usePopupKeypad,
+                onChanged: (v) =>
+                    controller.updateSettings(s.copyWith(usePopupKeypad: v)),
+              ),
+              if (!kIsWeb)
+                SwitchListTile(
+                  title: const Text('Fit the height to soft keyboard'),
+                  value: s.fitHeightToSoftKeyboard,
+                  onChanged: (v) => controller
+                      .updateSettings(s.copyWith(fitHeightToSoftKeyboard: v)),
+                ),
+              if (kIsWeb || !s.fitHeightToSoftKeyboard)
+                ListTile(
+                  title: const Text('Percentage of height to the screen (%)'),
+                  subtitle: Slider(
+                    value: s.keypadHeightPercent,
+                    min: 28,
+                    max: 60,
+                    divisions: 16,
+                    label: '${s.keypadHeightPercent.round()}%',
+                    onChanged: (v) => controller
+                        .updateSettings(s.copyWith(keypadHeightPercent: v)),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -1302,72 +1314,89 @@ class _FloatingWidgetSettingsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final s = controller.settings;
-    final theme = s.activeTheme(
-        MediaQuery.platformBrightnessOf(context) == Brightness.dark);
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (context, _) {
+        final s = controller.settings;
+        final theme = s.activeTheme(
+            MediaQuery.platformBrightnessOf(context) == Brightness.dark);
 
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Color(theme.actionBarBg),
-        foregroundColor: Color(theme.actionBarText),
-        title: const Text('Floating Widget'),
-      ),
-      body: ListView(
-        children: [
-          SwitchListTile(
-            title: const Text('Enable Floating Widget'),
-            subtitle: const Text('Translucent overlay calculator'),
-            value: s.floatingWidgetEnabled,
-            onChanged: (v) async {
-              if (v && FloatingWidgetServiceBridge.isAndroidNative) {
-                final has =
-                    await FloatingWidgetServiceBridge.hasOverlayPermission();
-                if (!has) {
-                  await FloatingWidgetServiceBridge.requestOverlayPermission();
-                }
-              }
-              await controller.setFloatingWidgetEnabled(v);
-            },
+        return Scaffold(
+          appBar: AppBar(
+            backgroundColor: Color(theme.actionBarBg),
+            foregroundColor: Color(theme.actionBarText),
+            title: const Text('Floating Widget'),
           ),
-          ListTile(
-            title: const Text('Opacity'),
-            subtitle: Slider(
-              value: s.floatingWidgetOpacity,
-              min: 0.35,
-              max: 1.0,
-              divisions: 13,
-              label: '${(s.floatingWidgetOpacity * 100).round()}%',
-              onChanged: (v) => controller
-                  .updateSettings(s.copyWith(floatingWidgetOpacity: v)),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: ElevatedButton.icon(
-              icon: const Icon(Icons.open_in_new),
-              label: const Text('Open Floating Widget Now'),
-              onPressed: () async {
-                if (FloatingWidgetServiceBridge.isAndroidNative) {
-                  final has =
-                      await FloatingWidgetServiceBridge.hasOverlayPermission();
-                  if (!has) {
-                    await FloatingWidgetServiceBridge
-                        .requestOverlayPermission();
-                    return;
+          body: ListView(
+            children: [
+              SwitchListTile(
+                title: const Text('Enable Floating Widget'),
+                subtitle: Text(
+                  kIsWeb
+                      ? 'In-app draggable floating overlay calculator'
+                      : 'Translucent overlay calculator',
+                ),
+                value: kIsWeb
+                    ? (s.floatingWidgetEnabled ||
+                        controller.inAppFloatingVisible)
+                    : s.floatingWidgetEnabled,
+                onChanged: (v) async {
+                  await controller.setFloatingWidgetEnabled(v);
+                  if (v && FloatingWidgetServiceBridge.isAndroidNative) {
+                    final has =
+                        await FloatingWidgetServiceBridge.hasOverlayPermission();
+                    if (!has) {
+                      await FloatingWidgetServiceBridge
+                          .requestOverlayPermission();
+                    }
                   }
-                  await FloatingWidgetServiceBridge.showSystemFloatingWidget(
-                    opacity: s.floatingWidgetOpacity,
-                    currentText: controller.currentText,
-                  );
-                } else {
-                  controller.toggleInAppFloatingWidget(true);
-                  Navigator.of(context).popUntil((r) => r.isFirst);
-                }
-              },
-            ),
+                },
+              ),
+              ListTile(
+                title: const Text('Opacity'),
+                subtitle: Slider(
+                  value: s.floatingWidgetOpacity,
+                  min: 0.35,
+                  max: 1.0,
+                  divisions: 13,
+                  label: '${(s.floatingWidgetOpacity * 100).round()}%',
+                  onChanged: (v) => controller
+                      .updateSettings(s.copyWith(floatingWidgetOpacity: v)),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: ElevatedButton.icon(
+                  key: const Key('open_floating_widget_now_btn'),
+                  icon: const Icon(Icons.open_in_new),
+                  label: const Text('Open Floating Widget Now'),
+                  onPressed: () {
+                    if (FloatingWidgetServiceBridge.isAndroidNative) {
+                      () async {
+                        final has = await FloatingWidgetServiceBridge
+                            .hasOverlayPermission();
+                        if (!has) {
+                          await FloatingWidgetServiceBridge
+                              .requestOverlayPermission();
+                          return;
+                        }
+                        await FloatingWidgetServiceBridge
+                            .showSystemFloatingWidget(
+                          opacity: s.floatingWidgetOpacity,
+                          currentText: controller.currentText,
+                        );
+                      }();
+                    } else {
+                      controller.toggleInAppFloatingWidget(true);
+                      Navigator.of(context).popUntil((r) => r.isFirst);
+                    }
+                  },
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

@@ -596,9 +596,9 @@ class AppController extends ChangeNotifier {
   Future<void> updateSettings(AppSettings next) async {
     _settings = next;
     recompute();
+    notifyListeners();
     await _storage.saveSettings(next);
     _applyScreenTimeout();
-    notifyListeners();
   }
 
   Future<void> _applyScreenTimeout() async {

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../engine/calc_engine.dart';
@@ -880,43 +881,40 @@ class _KeypadPanelState extends State<KeypadPanel> {
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerRight,
-                    child: Tooltip(
-                      message: 'Tap for details • Long-press to copy Total',
-                      child: InkWell(
-                        key: const Key('toolbar_total_pill'),
-                        onTap: widget.onTapTotal,
-                        onLongPress: widget.onLongPressTotal,
-                        borderRadius: BorderRadius.circular(14),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 5),
-                          decoration: BoxDecoration(
+                    child: InkWell(
+                      key: const Key('toolbar_total_pill'),
+                      onTap: widget.onTapTotal,
+                      onLongPress: widget.onLongPressTotal,
+                      borderRadius: BorderRadius.circular(14),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: (totalNeg
+                                  ? Color(theme.editorNegativeText)
+                                  : Color(theme.keypadMenuColor))
+                              .withAlpha(theme.isDark ? 36 : 24),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
                             color: (totalNeg
                                     ? Color(theme.editorNegativeText)
                                     : Color(theme.keypadMenuColor))
-                                .withAlpha(theme.isDark ? 36 : 24),
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: (totalNeg
-                                      ? Color(theme.editorNegativeText)
-                                      : Color(theme.keypadMenuColor))
-                                  .withAlpha(90),
-                              width: 0.8,
-                            ),
+                                .withAlpha(90),
+                            width: 0.8,
                           ),
-                          child: Text(
-                            'Total: $totalStr',
-                            maxLines: 1,
-                            style: TextStyle(
-                              fontSize: settings.totalTextSize - 0.5,
-                              fontWeight: FontWeight.w700,
-                              fontFeatures: const [FontFeature.tabularFigures()],
-                              color: totalNeg
-                                  ? Color(theme.editorNegativeText)
-                                  : (theme.isDark
-                                      ? Color(theme.keypadMenuColor)
-                                      : Color(theme.editorText)),
-                            ),
+                        ),
+                        child: Text(
+                          'Total: $totalStr',
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: settings.totalTextSize - 0.5,
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                            color: totalNeg
+                                ? Color(theme.editorNegativeText)
+                                : (theme.isDark
+                                    ? Color(theme.keypadMenuColor)
+                                    : Color(theme.editorText)),
                           ),
                         ),
                       ),
@@ -1698,18 +1696,25 @@ class _KeypadPanelState extends State<KeypadPanel> {
                       ),
                       child: Row(
                         children: [
-                          Text(fromInfo.flag,
-                              style: const TextStyle(fontSize: 18)),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              fromInfo.code,
+                          Text(kIsWeb ? fromInfo.code : fromInfo.flag,
                               style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w500,
-                                  color: textColor),
+                                fontSize: kIsWeb ? 13 : 18,
+                                fontWeight:
+                                    kIsWeb ? FontWeight.w700 : FontWeight.w400,
+                              )),
+                          if (!kIsWeb) ...[
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                fromInfo.code,
+                                style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w500,
+                                    color: textColor),
+                              ),
                             ),
-                          ),
+                          ] else
+                            const Spacer(),
                           Icon(Icons.arrow_drop_down, color: textColor),
                         ],
                       ),
@@ -1744,8 +1749,11 @@ class _KeypadPanelState extends State<KeypadPanel> {
                           ),
                         ),
                         const SizedBox(width: 12),
-                        Text(target.flag, style: const TextStyle(fontSize: 17)),
-                        const SizedBox(width: 6),
+                        if (!kIsWeb) ...[
+                          Text(target.flag,
+                              style: const TextStyle(fontSize: 17)),
+                          const SizedBox(width: 6),
+                        ],
                         SizedBox(
                           width: 48,
                           child: Text(
@@ -1860,8 +1868,13 @@ class _KeypadPanelState extends State<KeypadPanel> {
                         final c = filtered[i];
                         return ListTile(
                           dense: true,
-                          leading: Text(c.flag,
-                              style: const TextStyle(fontSize: 20)),
+                          leading: Text(
+                              kIsWeb ? c.code : c.flag,
+                              style: TextStyle(
+                                fontSize: kIsWeb ? 13 : 20,
+                                fontWeight:
+                                    kIsWeb ? FontWeight.w700 : FontWeight.normal,
+                              )),
                           title: Text('${c.code} - ${c.description}'),
                           onTap: () => Navigator.of(ctx).pop(c.code),
                         );

@@ -239,13 +239,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         }
       }
 
-      if (_maxListDiff(measuredTops, estimatedTops) > 0.6 ||
-          _maxListDiff(measuredHeights, estimatedHeights) > 0.6) {
+      if (_maxListDiff(measuredTops, estimatedTops) > 1.8 ||
+          _maxListDiff(measuredHeights, estimatedHeights) > 1.8) {
         setState(() {
           _syncedMetricsKey = metricsKey;
           _syncedLineTops = measuredTops;
           _syncedLineHeights = measuredHeights;
-          _pendingScrollCaretIntoView = true;
         });
       }
     });
@@ -810,8 +809,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   void _showVoiceSnackBar(String message, {bool permanentlyDenied = false}) {
     if (!mounted) return;
+    final screenH = MediaQuery.of(context).size.height;
+    final settings = widget.controller.settings;
+    final keypadH = _showKeypad
+        ? (_isTextKeyboardMode
+            ? 104.0
+            : (settings.fitHeightToSoftKeyboard
+                ? (screenH * 0.39).clamp(220.0, 320.0)
+                : (screenH * (settings.keypadHeightPercent / 100.0))
+                    .clamp(180.0, screenH * 0.65)))
+        : 0.0;
+    final bottomInset = _showKeypad ? (keypadH + 56.0) : 14.0;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
+        behavior: SnackBarBehavior.floating,
+        margin: EdgeInsets.fromLTRB(12, 0, 12, bottomInset),
         content: Text(message),
         action: permanentlyDenied
             ? SnackBarAction(
@@ -1025,49 +1037,80 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
             ],
           ),
+          actionsPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          actionsAlignment: MainAxisAlignment.end,
           actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.of(ctx).pop();
-                _openFilesScreen();
-              },
-              child: const Text('BROWSE FILES'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('CANCEL'),
-            ),
-            ElevatedButton(
-              onPressed: () async {
-                final title = titleCtrl.text.trim();
-                if (title.isEmpty) {
-                  setDlg(() => nameError = 'Please enter a file name');
-                  return;
-                }
-                if (!widget.controller.hasSaveableContent) {
-                  setDlg(() => nameError = 'Cannot save empty data');
-                  return;
-                }
-                try {
-                  await widget.controller
-                      .saveCurrentAsFile(title, folderId: selectedFolderId);
-                  if (ctx.mounted) Navigator.of(ctx).pop();
-                  if (mounted) {
-                    final audioCount =
-                        widget.controller.currentVoiceMemos.length;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(audioCount > 0
-                            ? 'Saved "$title" with $audioCount voice clip(s)'
-                            : 'Saved "$title"'),
-                      ),
-                    );
-                  }
-                } on FormatException catch (e) {
-                  setDlg(() => nameError = e.message);
-                }
-              },
-              child: const Text('SAVE'),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 6),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () {
+                      Navigator.of(ctx).pop();
+                      _openFilesScreen();
+                    },
+                    child: const Text('BROWSE FILES'),
+                  ),
+                  const SizedBox(width: 4),
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 6),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    child: const Text('CANCEL'),
+                  ),
+                  const SizedBox(width: 6),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 8),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () async {
+                      final title = titleCtrl.text.trim();
+                      if (title.isEmpty) {
+                        setDlg(() => nameError = 'Please enter a file name');
+                        return;
+                      }
+                      if (!widget.controller.hasSaveableContent) {
+                        setDlg(() => nameError = 'Cannot save empty data');
+                        return;
+                      }
+                      try {
+                        await widget.controller.saveCurrentAsFile(title,
+                            folderId: selectedFolderId);
+                        if (ctx.mounted) Navigator.of(ctx).pop();
+                        if (mounted) {
+                          final audioCount =
+                              widget.controller.currentVoiceMemos.length;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(audioCount > 0
+                                  ? 'Saved "$title" with $audioCount voice clip(s)'
+                                  : 'Saved "$title"'),
+                            ),
+                          );
+                        }
+                      } on FormatException catch (e) {
+                        setDlg(() => nameError = e.message);
+                      }
+                    },
+                    child: const Text('SAVE'),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -1517,6 +1560,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         text: '',
                         selection: TextSelection.collapsed(offset: 0),
                       );
+                      if (kIsWeb &&
+                          defaultTargetPlatform != TargetPlatform.android &&
+                          defaultTargetPlatform != TargetPlatform.iOS) {
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (mounted) _editorFocus.requestFocus();
+                        });
+                      }
                     }
                   },
                 ),
@@ -1956,7 +2006,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                   }
                                 },
                                 onEditingComplete: () {},
-                                onSubmitted: (_) => _insertTextAtCursor('\n'),
                                 style: fieldTextStyle,
                                 strutStyle: strutStyle,
                                 cursorColor: Color(theme.keypadMenuColor),
@@ -2087,21 +2136,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                                                 .resultTextSize *
                                                             (availW / tp.width))
                                                         .clamp(
-                                                            10.0,
+                                                            8.0,
                                                             settings
                                                                 .resultTextSize);
                                                   }
-                                                  return Text(
-                                                    r.formattedResult,
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: fitSize !=
-                                                            settings
-                                                                .resultTextSize
-                                                        ? baseStyle.copyWith(
-                                                            fontSize: fitSize)
-                                                        : baseStyle,
+                                                  return FittedBox(
+                                                    fit: BoxFit.scaleDown,
+                                                    alignment:
+                                                        Alignment.centerRight,
+                                                    child: Text(
+                                                      r.formattedResult,
+                                                      maxLines: 1,
+                                                      style: fitSize !=
+                                                              settings
+                                                                  .resultTextSize
+                                                          ? baseStyle.copyWith(
+                                                              fontSize: fitSize)
+                                                          : baseStyle,
+                                                    ),
                                                   );
                                                 },
                                               ),

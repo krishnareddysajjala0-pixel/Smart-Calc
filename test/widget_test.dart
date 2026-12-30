@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1470,5 +1471,91 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Groceries'), findsOneWidget);
     expect(find.text('Rent'), findsNothing);
+  });
+
+  testWidgets('QA regressions: single-tap total dialog width, mobile save row, 1 version, floating switch & double newline',
+      (WidgetTester tester) async {
+    // 1. Desktop wide layout (1280x800): Total dialog <= 420px wide on first tap + blank line retained
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const KrishCalcApp());
+    await tester.pumpAndSettle();
+
+    final editorFinder = find.byType(TextField).first;
+    await tester.tap(editorFinder);
+    await tester.enterText(editorFinder, '100 + 200\n\n50 * 2');
+    await tester.pumpAndSettle();
+
+    expect(find.text('Total: ₹400'), findsOneWidget);
+
+    // Single tap on toolbar_total_pill opens ResultDetailDialog without Tooltip blocking
+    await tester.tap(find.byKey(const Key('toolbar_total_pill')));
+    await tester.pumpAndSettle();
+    expect(find.byType(ResultDetailDialog), findsOneWidget);
+    final dlgRect = tester.getRect(find.descendant(
+      of: find.byType(ResultDetailDialog),
+      matching: find.byType(ConstrainedBox),
+    ).first);
+    expect(dlgRect.width, lessThanOrEqualTo(420.1));
+
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+
+    // 2. Narrow phone layout (390x844): Save dialog actions sit on one horizontal row & Files shows '1 version'
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('appbar_save_button')));
+    await tester.pumpAndSettle();
+
+    final browseY = tester.getCenter(find.text('BROWSE FILES')).dy;
+    final cancelY = tester.getCenter(find.text('CANCEL')).dy;
+    final saveY = tester.getCenter(find.text('SAVE')).dy;
+    expect((browseY - cancelY).abs(), lessThan(4.0));
+    expect((cancelY - saveY).abs(), lessThan(4.0));
+
+    final dlgField = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(dlgField, 'Desktop Check');
+    await tester.tap(find.text('SAVE'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('appbar_save_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('BROWSE FILES'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('1 version'), findsOneWidget);
+    expect(find.textContaining('1 versions'), findsNothing);
+    expect(find.text('Trash / Recover'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+
+    // 3. Settings -> Floating widget rebuilds live when toggled & opens in-app card via button
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Floating widget'));
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+
+    await tester.tap(find.byKey(const Key('open_floating_widget_now_btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('Settings'), findsNothing);
+    debugDefaultTargetPlatformOverride = null;
   });
 }

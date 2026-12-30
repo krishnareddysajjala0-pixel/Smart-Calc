@@ -1498,7 +1498,31 @@ class _ExportPreviewSheetState extends State<_ExportPreviewSheet> {
             const Divider(height: 1),
             Expanded(
               child: _loading
-                  ? const Center(child: CircularProgressIndicator())
+                  ? Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const SizedBox(
+                            width: 36,
+                            height: 36,
+                            child: CircularProgressIndicator(strokeWidth: 3),
+                          ),
+                          const SizedBox(height: 14),
+                          Text(
+                            isPng
+                                ? 'Rendering image preview...'
+                                : 'Generating PDF preview...',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w500,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
                   : (_pages == null || _pages!.isEmpty)
                       ? const Center(
                           child: Text('Unable to render export preview.'),
