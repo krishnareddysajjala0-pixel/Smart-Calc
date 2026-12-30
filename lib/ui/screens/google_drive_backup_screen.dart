@@ -174,7 +174,8 @@ class _GoogleDriveBackupScreenState extends State<GoogleDriveBackupScreen> {
             MediaQuery.platformBrightnessOf(context) == Brightness.dark);
         final m = ctrl.driveMapping;
         final connected = ctrl.isDriveConnected;
-        final busy = ctrl.isDriveSyncing || ctrl.isDriveRestoring;
+        final busy =
+            ctrl.isDriveSyncing || ctrl.isDriveRestoring || ctrl.isDriveConnecting;
 
         return Scaffold(
           key: const Key('google_drive_backup_screen'),
@@ -261,8 +262,21 @@ class _GoogleDriveBackupScreenState extends State<GoogleDriveBackupScreen> {
                           child: FilledButton.icon(
                             key: const Key('drive_connect_btn'),
                             onPressed: busy ? null : _handleConnect,
-                            icon: const Icon(Icons.login_rounded),
-                            label: const Text('Connect Google Drive'),
+                            icon: ctrl.isDriveConnecting
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.white,
+                                    ),
+                                  )
+                                : const Icon(Icons.login_rounded),
+                            label: Text(
+                              ctrl.isDriveConnecting
+                                  ? 'Connecting...'
+                                  : 'Connect Google Drive',
+                            ),
                           ),
                         )
                       else ...[

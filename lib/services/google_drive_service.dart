@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -221,9 +222,13 @@ abstract class DriveAuthProvider {
 class GoogleSignInDriveAuthProvider implements DriveAuthProvider {
   bool _initialized = false;
   String _initializedClientId = '';
+  Future<void>? _initFuture;
   GoogleSignInAccount? _account;
   String? _cachedToken;
   DateTime? _cachedTokenAt;
+
+  static const Duration _sdkInitTimeout = Duration(seconds: 12);
+  static const Duration _interactiveAuthTimeout = Duration(seconds: 120);
 
   Future<void> _ensureInitialized(String? customClientId) async {
     final clientId = GoogleDriveConfig.resolveWebClientId(customClientId);
@@ -234,12 +239,34 @@ class GoogleSignInDriveAuthProvider implements DriveAuthProvider {
         isConfigError: true,
       );
     }
-    await GoogleSignIn.instance.initialize(
-      clientId: kIsWeb ? clientId : null,
-      serverClientId: (!kIsWeb && clientId.isNotEmpty) ? clientId : null,
-    );
-    _initialized = true;
-    _initializedClientId = clientId;
+    var future = _initFuture;
+    if (future == null) {
+      future = GoogleSignIn.instance
+          .initialize(
+            clientId: kIsWeb ? clientId : null,
+            serverClientId: (!kIsWeb && clientId.isNotEmpty) ? clientId : null,
+          )
+          .then((_) {
+        _initialized = true;
+        _initializedClientId = clientId;
+      });
+      _initFuture = future;
+      future.then<void>(
+        (_) {},
+        onError: (_) {
+          if (!kIsWeb && !_initialized && identical(_initFuture, future)) {
+            _initFuture = null;
+          }
+        },
+      );
+    }
+    try {
+      await future.timeout(_sdkInitTimeout);
+    } on TimeoutException {
+      throw const DriveAuthException(
+        'Google Sign-In service did not load in time. Check your internet connection or allow accounts.google.com and pop-ups, then try again.',
+      );
+    }
   }
 
   @override
@@ -306,7 +333,13 @@ class GoogleSignInDriveAuthProvider implements DriveAuthProvider {
 
       // Web GIS flow separates authorization cleanly inside user tap.
       final authz = await GoogleSignIn.instance.authorizationClient
-          .authorizeScopes(const [GoogleDriveConfig.driveFileScope]);
+          .authorizeScopes(const [GoogleDriveConfig.driveFileScope])
+          .timeout(
+        _interactiveAuthTimeout,
+        onTimeout: () => throw const DriveAuthException(
+          'Google Sign-In timed out waiting for confirmation. Allow pop-ups and try again.',
+        ),
+      );
       _cachedToken = authz.accessToken;
       _cachedTokenAt = DateTime.now();
       final profile = await _fetchDriveProfile(authz.accessToken);
@@ -320,6 +353,11 @@ class GoogleSignInDriveAuthProvider implements DriveAuthProvider {
         throw const DriveAuthException(
           'Google sign-in was canceled.',
           userCanceled: true,
+        );
+      }
+      if (e.code == GoogleSignInExceptionCode.uiUnavailable) {
+        throw const DriveAuthException(
+          'Google Sign-In popup could not open. Please allow pop-ups for this site and tap Connect Google Drive again.',
         );
       }
       if (e.code == GoogleSignInExceptionCode.clientConfigurationError) {

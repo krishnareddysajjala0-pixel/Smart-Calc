@@ -10,7 +10,16 @@
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     "html_handling": "auto-trailing-slash",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": [
+      "/api/*",
+      "/",
+      "/index.html",
+      "/flutter_bootstrap.js",
+      "/flutter_service_worker.js",
+      "/main.dart.js",
+      "/manifest.json",
+      "/version.json"
+    ]
   },
   "observability": {
     "enabled": true,

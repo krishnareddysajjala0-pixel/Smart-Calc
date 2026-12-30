@@ -11,6 +11,7 @@ export default {
     headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
     headers.set("Permissions-Policy", "microphone=(self)");
     headers.set("X-Frame-Options", "SAMEORIGIN");
+    headers.set("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
 
     // Disable immutable long-caching on entrypoint/bootstrap/app-bundle files so updates appear immediately
     if (

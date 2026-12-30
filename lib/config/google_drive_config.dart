@@ -20,7 +20,8 @@ class GoogleDriveConfig {
   /// Settings -> Google Drive Backup -> OAuth Setup.
   static const String buildTimeWebClientId = String.fromEnvironment(
     'GOOGLE_WEB_CLIENT_ID',
-    defaultValue: '',
+    defaultValue:
+        '374070536064-ejv1209h4q6cgeesgokb77mvnm59h5li.apps.googleusercontent.com',
   );
 
   static String resolveWebClientId([String? customOverride]) {

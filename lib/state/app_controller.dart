@@ -115,6 +115,8 @@ class AppController extends ChangeNotifier {
   bool get isDriveConnected => (_driveMapping.accountEmail ?? '').isNotEmpty;
   bool _driveSyncing = false;
   bool get isDriveSyncing => _driveSyncing;
+  bool _driveConnecting = false;
+  bool get isDriveConnecting => _driveConnecting;
   bool _driveRestoring = false;
   bool get isDriveRestoring => _driveRestoring;
   String? _driveLastError;
@@ -916,6 +918,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<DriveAccountSession?> connectGoogleDrive() async {
+    _driveConnecting = true;
     _driveLastError = null;
     _driveConfigMissing = false;
     _driveNeedsReconnect = false;
@@ -949,13 +952,14 @@ class AppController extends ChangeNotifier {
         _driveLastError = e.message;
         _driveConfigMissing = e.isConfigError;
         _driveNeedsReconnect = e.needsReconnect;
-        notifyListeners();
       }
       return null;
     } catch (e) {
       _driveLastError = 'Google Drive connection failed: $e';
-      notifyListeners();
       return null;
+    } finally {
+      _driveConnecting = false;
+      notifyListeners();
     }
   }
 
