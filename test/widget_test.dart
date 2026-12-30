@@ -1561,4 +1561,71 @@ void main() {
     expect(find.text('Settings'), findsNothing);
     debugDefaultTargetPlatformOverride = null;
   });
+
+  testWidgets('Android phone moves Undo/Redo cleanly to top bar and keeps keypad row large and visible',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const KrishCalcApp());
+    await tester.pumpAndSettle();
+
+    final undoFinder = find.byKey(const Key('toolbar_undo_btn'));
+    final redoFinder = find.byKey(const Key('toolbar_redo_btn'));
+
+    // Undo/Redo are in the top AppBar, not inside the bottom KeypadPanel strip
+    expect(
+      find.descendant(of: find.byType(AppBar), matching: undoFinder),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: find.byType(AppBar), matching: redoFinder),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: find.byType(KeypadPanel), matching: undoFinder),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: find.byType(KeypadPanel), matching: redoFinder),
+      findsNothing,
+    );
+
+    final undoRect = tester.getRect(undoFinder);
+    final redoRect = tester.getRect(redoFinder);
+    expect(undoRect.bottom, lessThan(110.0));
+    expect(redoRect.bottom, lessThan(110.0));
+    expect(undoRect.height, greaterThanOrEqualTo(28.0));
+    expect(undoRect.width, greaterThanOrEqualTo(55.0));
+    expect(redoRect.height, greaterThanOrEqualTo(28.0));
+    expect(redoRect.width, greaterThanOrEqualTo(55.0));
+
+    // Remaining bottom keypad row buttons stay large & uncrushed even on 360dp width
+    for (final key in const [
+      Key('voice_typing_button'),
+      Key('voice_record_button'),
+      Key('bold_text_toggle_btn'),
+    ]) {
+      final rect = tester.getRect(find.byKey(key));
+      expect(rect.height, greaterThanOrEqualTo(28.0));
+      expect(rect.width, greaterThanOrEqualTo(28.0));
+    }
+
+    // Also verify Undo/Redo sit in the top AppBar on wide desktop/tablet layout
+    tester.view.physicalSize = const Size(1280, 800);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: find.byType(AppBar), matching: undoFinder),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: find.byType(AppBar), matching: redoFinder),
+      findsOneWidget,
+    );
+  });
 }

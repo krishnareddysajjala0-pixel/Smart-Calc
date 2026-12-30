@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -630,11 +631,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  void _handleUndo() =>
-      _applyUndoRedoEntry(widget.controller.undo(_editorCtrl.selection));
+  void _handleUndo() {
+    unawaited(
+        SoundHapticService.triggerKeyFeedback(widget.controller.settings));
+    _applyUndoRedoEntry(widget.controller.undo(_editorCtrl.selection));
+  }
 
-  void _handleRedo() =>
-      _applyUndoRedoEntry(widget.controller.redo(_editorCtrl.selection));
+  void _handleRedo() {
+    unawaited(
+        SoundHapticService.triggerKeyFeedback(widget.controller.settings));
+    _applyUndoRedoEntry(widget.controller.redo(_editorCtrl.selection));
+  }
 
   Future<void> _handleRecordAudioTap() async {
     final voice = widget.controller.voiceService;
@@ -1363,6 +1370,131 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  Widget _buildTopUndoRedoControl({
+    required Key buttonKey,
+    required IconData icon,
+    required String label,
+    required bool enabled,
+    required VoidCallback onPressed,
+    required CalcThemeColors theme,
+    bool iconOnly = false,
+  }) {
+    final activeFg = Color(theme.actionBarText);
+    final fg = enabled ? activeFg : activeFg.withAlpha(80);
+    if (iconOnly) {
+      return IconButton(
+        key: buttonKey,
+        icon: Icon(icon, size: 22, color: fg),
+        padding: const EdgeInsets.all(4),
+        constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+        tooltip: label,
+        onPressed: enabled ? onPressed : null,
+      );
+    }
+    return Tooltip(
+      message: label,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: buttonKey,
+          onTap: enabled ? onPressed : null,
+          borderRadius: BorderRadius.circular(9),
+          child: Container(
+            height: 30,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: activeFg.withAlpha(
+                enabled ? (theme.isDark ? 24 : 14) : (theme.isDark ? 10 : 6),
+              ),
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(
+                color: Color(theme.buttonBorder).withAlpha(
+                  enabled ? (theme.isDark ? 150 : 180) : 65,
+                ),
+                width: 0.8,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 17, color: fg),
+                const SizedBox(width: 4),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: fg,
+                    height: 1.1,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCurrencyChip(
+    CalcThemeColors theme,
+    AppSettings settings, {
+    bool compact = false,
+  }) {
+    final sym = CurrencyConverterEngine.symbolForCode(
+      settings.displayCurrencyCode,
+    );
+    final label = sym.isNotEmpty ? sym : '123';
+    return Tooltip(
+      message: 'Currency symbol & number format',
+      child: InkWell(
+        key: const Key('appbar_currency_chip'),
+        onTap: () => showCurrencyFormatPickerSheet(
+          context,
+          widget.controller,
+        ),
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          height: compact ? 30 : null,
+          padding: EdgeInsets.symmetric(
+            horizontal: compact ? 9 : 6,
+            vertical: compact ? 4 : 3,
+          ),
+          decoration: BoxDecoration(
+            color: Color(theme.keypadMenuColor)
+                .withAlpha(theme.isDark ? 44 : 26),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: Color(theme.keypadMenuColor).withAlpha(110),
+              width: 0.8,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: compact
+                      ? (label.length <= 2 ? 13.5 : 11.5)
+                      : (label.length <= 2 ? 12.5 : 10.5),
+                  fontWeight: FontWeight.w800,
+                  color: theme.readableAccent,
+                  height: 1.1,
+                ),
+              ),
+              Icon(
+                Icons.arrow_drop_down_rounded,
+                size: compact ? 16 : 14,
+                color: theme.readableAccent,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final settings = widget.controller.settings;
@@ -1389,6 +1521,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         theme.isDark ? const Color(0xFF30D158) : const Color(0xFF1B9A3E);
 
     final screenW = MediaQuery.sizeOf(context).width;
+    final isCompactTopBar = screenW < 600;
     final useCenteredWebFrame = screenW > 1060;
 
     final scaffold = Scaffold(
@@ -1401,12 +1534,58 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               surfaceTintColor: Colors.transparent,
               elevation: 0,
               scrolledUnderElevation: 0,
+              toolbarHeight: isCompactTopBar ? 48 : null,
               bottom: PreferredSize(
-                preferredSize: const Size.fromHeight(0.7),
-                child: Container(
-                  height: 0.7,
-                  color: Color(theme.buttonBorder).withAlpha(180),
-                ),
+                preferredSize: Size.fromHeight(isCompactTopBar ? 40.0 : 0.7),
+                child: isCompactTopBar
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            height: 0.6,
+                            color: Color(theme.buttonBorder).withAlpha(130),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 4.5),
+                            child: Row(
+                              children: [
+                                _buildTopUndoRedoControl(
+                                  buttonKey: const Key('toolbar_undo_btn'),
+                                  icon: Icons.undo_rounded,
+                                  label: 'Undo',
+                                  enabled: widget.controller.canUndo,
+                                  onPressed: _handleUndo,
+                                  theme: theme,
+                                ),
+                                const SizedBox(width: 8),
+                                _buildTopUndoRedoControl(
+                                  buttonKey: const Key('toolbar_redo_btn'),
+                                  icon: Icons.redo_rounded,
+                                  label: 'Redo',
+                                  enabled: widget.controller.canRedo,
+                                  onPressed: _handleRedo,
+                                  theme: theme,
+                                ),
+                                const Spacer(),
+                                _buildCurrencyChip(
+                                  theme,
+                                  settings,
+                                  compact: true,
+                                ),
+                              ],
+                            ),
+                          ),
+                          Container(
+                            height: 0.7,
+                            color: Color(theme.buttonBorder).withAlpha(180),
+                          ),
+                        ],
+                      )
+                    : Container(
+                        height: 0.7,
+                        color: Color(theme.buttonBorder).withAlpha(180),
+                      ),
               ),
               titleSpacing: 0,
               leading: IconButton(
@@ -1491,62 +1670,33 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 5),
-                  Builder(
-                    builder: (_) {
-                      final sym = CurrencyConverterEngine.symbolForCode(
-                        settings.displayCurrencyCode,
-                      );
-                      final label = sym.isNotEmpty ? sym : '123';
-                      return Tooltip(
-                        message: 'Currency symbol & number format',
-                        child: InkWell(
-                          key: const Key('appbar_currency_chip'),
-                          onTap: () => showCurrencyFormatPickerSheet(
-                            context,
-                            widget.controller,
-                          ),
-                          borderRadius: BorderRadius.circular(8),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: Color(theme.keypadMenuColor)
-                                  .withAlpha(theme.isDark ? 44 : 26),
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
-                                color: Color(theme.keypadMenuColor)
-                                    .withAlpha(110),
-                                width: 0.8,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  label,
-                                  style: TextStyle(
-                                    fontSize: label.length <= 2 ? 12.5 : 10.5,
-                                    fontWeight: FontWeight.w800,
-                                    color: theme.readableAccent,
-                                    height: 1.1,
-                                  ),
-                                ),
-                                Icon(
-                                  Icons.arrow_drop_down_rounded,
-                                  size: 14,
-                                  color: theme.readableAccent,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
+                  if (!isCompactTopBar) ...[
+                    const SizedBox(width: 6),
+                    _buildCurrencyChip(theme, settings),
+                  ],
                 ],
               ),
               actions: [
+                if (!isCompactTopBar) ...[
+                  _buildTopUndoRedoControl(
+                    buttonKey: const Key('toolbar_undo_btn'),
+                    icon: Icons.undo_rounded,
+                    label: 'Undo',
+                    enabled: widget.controller.canUndo,
+                    onPressed: _handleUndo,
+                    theme: theme,
+                    iconOnly: true,
+                  ),
+                  _buildTopUndoRedoControl(
+                    buttonKey: const Key('toolbar_redo_btn'),
+                    icon: Icons.redo_rounded,
+                    label: 'Redo',
+                    enabled: widget.controller.canRedo,
+                    onPressed: _handleRedo,
+                    theme: theme,
+                    iconOnly: true,
+                  ),
+                ],
                 IconButton(
                   icon: Icon(Icons.add_circle_outline,
                       color: Color(theme.actionBarText)),
@@ -1680,8 +1830,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       ),
                     );
                   },
-                  onUndo: _handleUndo,
-                  onRedo: _handleRedo,
                   onSelectVoiceLocale: _handleSelectVoiceLocale,
                   onOpenCustomizeLists: () {
                     Navigator.of(context).push(
