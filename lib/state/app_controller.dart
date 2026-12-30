@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import '../engine/calc_engine.dart';
@@ -167,6 +168,11 @@ class AppController extends ChangeNotifier {
 
   Future<void> _restoreDriveSessionSilently() async {
     try {
+      if (!kIsWeb &&
+          !isDriveConnected &&
+          _driveService.auth is GoogleSignInDriveAuthProvider) {
+        return;
+      }
       final session = await _driveService.auth.restoreSession(
         customClientId: _settings.googleDriveCustomClientId,
       );

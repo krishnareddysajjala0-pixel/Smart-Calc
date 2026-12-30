@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 import '../config/google_drive_config.dart';
@@ -223,12 +225,27 @@ class GoogleSignInDriveAuthProvider implements DriveAuthProvider {
   bool _initialized = false;
   String _initializedClientId = '';
   Future<void>? _initFuture;
+  Future<void>? _restoreFuture;
   GoogleSignInAccount? _account;
   String? _cachedToken;
   DateTime? _cachedTokenAt;
 
   static const Duration _sdkInitTimeout = Duration(seconds: 12);
   static const Duration _interactiveAuthTimeout = Duration(seconds: 120);
+  static const MethodChannel _platformChannel =
+      MethodChannel('com.krish.calc/platform');
+
+  Future<String?> _getAndroidSigningSha1() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
+    try {
+      final sha =
+          await _platformChannel.invokeMethod<String>('getAppSigningSha1');
+      final clean = sha?.trim() ?? '';
+      return clean.isEmpty ? null : clean;
+    } catch (_) {
+      return null;
+    }
+  }
 
   Future<void> _ensureInitialized(String? customClientId) async {
     final clientId = GoogleDriveConfig.resolveWebClientId(customClientId);
@@ -271,6 +288,14 @@ class GoogleSignInDriveAuthProvider implements DriveAuthProvider {
 
   @override
   Future<DriveAccountSession?> restoreSession({String? customClientId}) async {
+    final op = _restoreSessionImpl(customClientId: customClientId);
+    _restoreFuture = op.then<void>((_) {}, onError: (_) {});
+    return op;
+  }
+
+  Future<DriveAccountSession?> _restoreSessionImpl({
+    String? customClientId,
+  }) async {
     try {
       final clientId = GoogleDriveConfig.resolveWebClientId(customClientId);
       if (kIsWeb && clientId.isEmpty) return null;
@@ -300,6 +325,11 @@ class GoogleSignInDriveAuthProvider implements DriveAuthProvider {
   Future<DriveAccountSession> connectInteractive({
     String? customClientId,
   }) async {
+    if (_restoreFuture != null) {
+      try {
+        await _restoreFuture;
+      } catch (_) {}
+    }
     final clientId = GoogleDriveConfig.resolveWebClientId(customClientId);
     if (_initialized &&
         clientId.isNotEmpty &&
@@ -309,14 +339,16 @@ class GoogleSignInDriveAuthProvider implements DriveAuthProvider {
         isConfigError: true,
       );
     }
-    await _ensureInitialized(customClientId);
-
+    var stage = 'initialization';
     try {
+      await _ensureInitialized(customClientId);
       if (GoogleSignIn.instance.supportsAuthenticate()) {
+        stage = 'account sign-in';
         final acc = await GoogleSignIn.instance.authenticate(
           scopeHint: const [GoogleDriveConfig.driveFileScope],
         );
         _account = acc;
+        stage = 'Google Drive permission';
         final authz = await acc.authorizationClient.authorizationForScopes(
               const [GoogleDriveConfig.driveFileScope],
             ) ??
@@ -332,6 +364,7 @@ class GoogleSignInDriveAuthProvider implements DriveAuthProvider {
       }
 
       // Web GIS flow separates authorization cleanly inside user tap.
+      stage = 'Google Drive sign-in';
       final authz = await GoogleSignIn.instance.authorizationClient
           .authorizeScopes(const [GoogleDriveConfig.driveFileScope])
           .timeout(
@@ -348,8 +381,24 @@ class GoogleSignInDriveAuthProvider implements DriveAuthProvider {
             email: 'Google Drive Connected',
           );
     } on GoogleSignInException catch (e) {
+      final desc = (e.description ?? '').trim();
+      final details = (e.details ?? '').toString().trim();
+      final isAndroidNative =
+          !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
       if (e.code == GoogleSignInExceptionCode.canceled ||
           e.code == GoogleSignInExceptionCode.interrupted) {
+        if (isAndroidNative) {
+          final sha1 = await _getAndroidSigningSha1();
+          final reason = desc.isNotEmpty
+              ? desc
+              : (details.isNotEmpty ? details : e.code.name);
+          final shaInfo = sha1 != null ? ' Installed SHA-1: $sha1.' : '';
+          throw DriveAuthException(
+            'Google Sign-In did not complete during $stage ($reason). '
+            'Make sure your Gmail is allowed in Test Users (or app is published) and SHA-1 matches Google Cloud.$shaInfo',
+            userCanceled: false,
+          );
+        }
         throw const DriveAuthException(
           'Google sign-in was canceled.',
           userCanceled: true,
@@ -360,18 +409,20 @@ class GoogleSignInDriveAuthProvider implements DriveAuthProvider {
           'Google Sign-In popup could not open. Please allow pop-ups for this site and tap Connect Google Drive again.',
         );
       }
+      final sha1 = isAndroidNative ? await _getAndroidSigningSha1() : null;
+      final shaInfo = sha1 != null ? ' (Installed SHA-1: $sha1)' : '';
       if (e.code == GoogleSignInExceptionCode.clientConfigurationError) {
         throw DriveAuthException(
-          'Google OAuth Client ID needs setup in Google Cloud Console (${e.description ?? e.code.name}).',
+          'Google OAuth Client ID setup issue during $stage (${desc.isNotEmpty ? desc : e.code.name})$shaInfo.',
           isConfigError: true,
         );
       }
       throw DriveAuthException(
-        e.description ?? 'Google Sign-In failed (${e.code.name}).',
+        'Google Sign-In failed during $stage: ${desc.isNotEmpty ? desc : e.code.name}$shaInfo',
       );
     } catch (e) {
       if (e is DriveAuthException) rethrow;
-      throw DriveAuthException('Unable to connect Google Drive: $e');
+      throw DriveAuthException('Unable to connect Google Drive ($stage): $e');
     }
   }
 

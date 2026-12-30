@@ -27,6 +27,7 @@ import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.security.MessageDigest
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.exp
@@ -89,6 +90,38 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
+    private fun getAppSigningSha1(): String? {
+        return try {
+            val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val info = packageManager.getPackageInfo(
+                    packageName,
+                    PackageManager.GET_SIGNING_CERTIFICATES,
+                )
+                val signingInfo = info.signingInfo
+                if (signingInfo == null) {
+                    null
+                } else if (signingInfo.hasMultipleSigners()) {
+                    signingInfo.apkContentsSigners
+                } else {
+                    signingInfo.signingCertificateHistory
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                val info = packageManager.getPackageInfo(
+                    packageName,
+                    PackageManager.GET_SIGNATURES,
+                )
+                @Suppress("DEPRECATION")
+                info.signatures
+            }
+            val cert = signatures?.firstOrNull() ?: return null
+            val md = MessageDigest.getInstance("SHA-1")
+            md.digest(cert.toByteArray()).joinToString(":") { "%02X".format(it) }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     private fun playCrispTick() {
         val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         if (am != null && am.ringerMode != AudioManager.RINGER_MODE_NORMAL) {
@@ -143,6 +176,9 @@ class MainActivity : FlutterFragmentActivity() {
                     "playClickSound" -> {
                         playCrispTick()
                         result.success(true)
+                    }
+                    "getAppSigningSha1" -> {
+                        result.success(getAppSigningSha1())
                     }
                     "openUrl" -> {
                         val url = call.argument<String>("url")

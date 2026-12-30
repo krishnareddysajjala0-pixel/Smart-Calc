@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
-import '../../config/google_drive_config.dart';
 import '../../state/app_controller.dart';
 
 /// Google Drive folder mirror, auto-backup, and reinstall restore screen.
@@ -16,31 +14,6 @@ class GoogleDriveBackupScreen extends StatefulWidget {
 }
 
 class _GoogleDriveBackupScreenState extends State<GoogleDriveBackupScreen> {
-  late final TextEditingController _clientIdCtrl;
-  bool _setupExpanded = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _clientIdCtrl = TextEditingController(
-      text: widget.controller.settings.googleDriveCustomClientId,
-    );
-  }
-
-  @override
-  void dispose() {
-    _clientIdCtrl.dispose();
-    super.dispose();
-  }
-
-  void _copyValue(String label, String value) {
-    Clipboard.setData(ClipboardData(text: value));
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Copied $label')),
-    );
-  }
-
   Future<void> _handleConnect() async {
     final session = await widget.controller.connectGoogleDrive();
     if (!mounted) return;
@@ -51,8 +24,6 @@ class _GoogleDriveBackupScreenState extends State<GoogleDriveBackupScreen> {
       if (widget.controller.shouldOfferInitialDriveRestore) {
         await _promptRestoreDialog();
       }
-    } else if (widget.controller.driveConfigMissing) {
-      setState(() => _setupExpanded = true);
     }
   }
 
@@ -413,84 +384,10 @@ class _GoogleDriveBackupScreenState extends State<GoogleDriveBackupScreen> {
                 onChanged: (v) => ctrl.updateSettings(
                     s.copyWith(googleDriveIncludeSettings: v)),
               ),
-              const Divider(height: 24),
-              ExpansionTile(
-                key: const Key('drive_oauth_setup_tile'),
-                initiallyExpanded: _setupExpanded || ctrl.driveConfigMissing,
-                leading: const Icon(Icons.vpn_key_outlined),
-                title: const Text('Google Cloud OAuth Setup Info'),
-                subtitle: Text(
-                  GoogleDriveConfig.resolveWebClientId(
-                              s.googleDriveCustomClientId)
-                          .isEmpty
-                      ? 'Optional Web Client ID override & Android SHA-1 details'
-                      : 'Web OAuth Client ID configured',
-                ),
-                childrenPadding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                children: [
-                  _copyRow(
-                    'Android Package',
-                    GoogleDriveConfig.androidPackageName,
-                  ),
-                  _copyRow('Upload SHA-1', GoogleDriveConfig.uploadKeySha1),
-                  _copyRow('Debug SHA-1', GoogleDriveConfig.debugKeySha1),
-                  _copyRow('Web Origin', GoogleDriveConfig.webOrigin),
-                  _copyRow('Drive Scope', GoogleDriveConfig.driveFileScope),
-                  const SizedBox(height: 10),
-                  TextField(
-                    key: const Key('drive_custom_client_id_field'),
-                    controller: _clientIdCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Web OAuth Client ID (optional override)',
-                      hintText: 'xxxx.apps.googleusercontent.com',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: FilledButton.tonal(
-                      key: const Key('drive_save_client_id_btn'),
-                      onPressed: () async {
-                        await ctrl.updateSettings(
-                          s.copyWith(
-                            googleDriveCustomClientId:
-                                _clientIdCtrl.text.trim(),
-                          ),
-                        );
-                        if (!context.mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                              content: Text('Saved OAuth Client ID')),
-                        );
-                      },
-                      child: const Text('Save Client ID'),
-                    ),
-                  ),
-                ],
-              ),
             ],
           ),
         );
       },
-    );
-  }
-
-  Widget _copyRow(String label, String value) {
-    return ListTile(
-      dense: true,
-      contentPadding: EdgeInsets.zero,
-      title: Text(label, style: const TextStyle(fontSize: 12.5)),
-      subtitle: Text(
-        value,
-        style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
-      ),
-      trailing: IconButton(
-        icon: const Icon(Icons.copy_rounded, size: 18),
-        tooltip: 'Copy $label',
-        onPressed: () => _copyValue(label, value),
-      ),
     );
   }
 }

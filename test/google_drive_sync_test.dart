@@ -480,6 +480,8 @@ void main() {
 
     expect(uiCtrl.folders.map((f) => f.name), contains('Bills'));
     expect(uiCtrl.activeFiles.map((f) => f.title), contains('Electricity'));
+    expect(find.text('Google Cloud OAuth Setup Info'), findsNothing);
+    expect(find.textContaining('SHA-1'), findsNothing);
 
     // Also verify SettingsScreen renders the Google Drive Backup & Restore tile cleanly
     await tester.pumpWidget(
