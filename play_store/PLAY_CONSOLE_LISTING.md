@@ -66,9 +66,9 @@ Output path when run on an unrestricted build host / CI runner:
 ## 6. Release Notes (`v1.2.3`, `versionCode = 6`) — Ready to Paste (≤ 500 chars)
 ```xml
 <en-US>
-• Top bar currency selector (defaults to ₹ INR) with auto regional number formatting across 160+ currencies.
-• Toolbar Undo/Redo, Bold ("B"), long-press Total copy & quick Result copy; defaults round to 2 decimals.
-• Live PNG/A4 PDF Print Preview (shop header & date) + Text/Image/PDF in Share to WhatsApp.
-• Saved Files search, pinning & Total previews; voice language switcher & spoken symbols (into, by, comma, <, >).
+• Google Drive Backup & Restore: mirror folders, auto-sync notes/voice & restore on reinstall.
+• Top bar Undo/Redo & larger bottom keypad strip buttons on Android phones.
+• Top currency selector (₹ INR default) with auto regional formatting & Bold ("B") typing.
+• PNG/PDF Print Preview & Share to WhatsApp; Saved Files search, pinning & voice symbols.
 </en-US>
 ```
