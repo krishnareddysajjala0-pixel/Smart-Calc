@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/app_settings.dart';
 import '../models/keypad_models.dart';
 import '../models/note_models.dart';
+import 'google_drive_service.dart';
 
 class StorageSnapshot {
   final AppSettings settings;
@@ -19,6 +20,7 @@ class StorageSnapshot {
   final List<VoiceMemoAttachment> currentVoiceMemos;
   final Map<String, dynamic>? cachedRates;
   final String? ratesUpdatedIso;
+  final DriveSyncMapping driveSyncMapping;
 
   const StorageSnapshot({
     required this.settings,
@@ -35,6 +37,7 @@ class StorageSnapshot {
     this.currentVoiceMemos = const [],
     this.cachedRates,
     this.ratesUpdatedIso,
+    this.driveSyncMapping = const DriveSyncMapping(),
   });
 }
 
@@ -56,6 +59,7 @@ class StorageService {
   static const _kCurrentVoiceMemos = 'krishcalc_current_voice_memos_v1';
   static const _kRates = 'krishcalc_currency_rates_v1';
   static const _kRatesDate = 'krishcalc_currency_updated_v1';
+  static const _kDriveMapping = 'krishcalc_drive_mapping_v1';
 
   Future<StorageSnapshot> loadAll() async {
     final prefs = await SharedPreferences.getInstance();
@@ -230,6 +234,15 @@ class StorageService {
     }
     final ratesDate = prefs.getString(_kRatesDate);
 
+    DriveSyncMapping driveMapping = const DriveSyncMapping();
+    final driveRaw = prefs.getString(_kDriveMapping);
+    if (driveRaw != null) {
+      try {
+        driveMapping = DriveSyncMapping.fromJson(
+            json.decode(driveRaw) as Map<String, dynamic>);
+      } catch (_) {}
+    }
+
     return StorageSnapshot(
       settings: settings,
       keypads: keypads,
@@ -245,6 +258,7 @@ class StorageService {
       currentVoiceMemos: currentVoiceMemos,
       cachedRates: cachedRates,
       ratesUpdatedIso: ratesDate,
+      driveSyncMapping: driveMapping,
     );
   }
 
@@ -335,5 +349,10 @@ class StorageService {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kRates, json.encode(rates));
     await prefs.setString(_kRatesDate, updated.toIso8601String());
+  }
+
+  Future<void> saveDriveSyncMapping(DriveSyncMapping mapping) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kDriveMapping, json.encode(mapping.toJson()));
   }
 }

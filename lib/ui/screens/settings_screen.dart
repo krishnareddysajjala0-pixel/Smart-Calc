@@ -14,6 +14,7 @@ import '../../state/app_controller.dart';
 import '../widgets/color_picker_dialog.dart';
 import '../widgets/currency_picker_sheet.dart';
 import 'customize_keypad_list_screen.dart';
+import 'google_drive_backup_screen.dart';
 import 'passcode_screen.dart';
 import 'user_extensions_screen.dart';
 
@@ -167,6 +168,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const Divider(),
           _sectionHeader('Backup/Restore Settings'),
+          AnimatedBuilder(
+            animation: widget.controller,
+            builder: (context, _) {
+              final connected = widget.controller.isDriveConnected;
+              final email = widget.controller.driveMapping.accountEmail ?? '';
+              final autoOn = widget.controller.settings.googleDriveAutoBackup;
+              return ListTile(
+                key: const Key('settings_google_drive_tile'),
+                leading: Icon(
+                  connected
+                      ? Icons.cloud_done_outlined
+                      : Icons.add_to_drive_rounded,
+                  color: connected ? const Color(0xFF1E8E3E) : null,
+                ),
+                title: const Text('Google Drive Backup & Restore'),
+                subtitle: Text(
+                  connected
+                      ? '$email • Auto-backup ${autoOn ? 'ON' : 'OFF'}'
+                      : 'Mirrored folders, auto-backup & reinstall restore',
+                ),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => GoogleDriveBackupScreen(
+                      controller: widget.controller,
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
           ListTile(
             leading: const Icon(Icons.settings_backup_restore),
             title: const Text('Import/Export Settings'),

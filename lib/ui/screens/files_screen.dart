@@ -5,6 +5,7 @@ import '../../models/note_models.dart';
 import '../../services/note_export_service.dart';
 import '../../services/sound_haptic_service.dart';
 import '../../state/app_controller.dart';
+import 'google_drive_backup_screen.dart';
 
 class FilesScreen extends StatefulWidget {
   final AppController controller;
@@ -201,6 +202,33 @@ class _FilesScreenState extends State<FilesScreen>
         backgroundColor: Color(theme.actionBarBg),
         foregroundColor: Color(theme.actionBarText),
         title: const Text('Files & History'),
+        actions: [
+          IconButton(
+            key: const Key('files_drive_backup_btn'),
+            tooltip: 'Google Drive Backup & Restore',
+            icon: widget.controller.isDriveSyncing
+                ? SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Color(theme.actionBarText),
+                    ),
+                  )
+                : Icon(
+                    widget.controller.isDriveConnected
+                        ? Icons.cloud_done_outlined
+                        : Icons.cloud_upload_outlined,
+                  ),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => GoogleDriveBackupScreen(
+                  controller: widget.controller,
+                ),
+              ),
+            ),
+          ),
+        ],
         bottom: TabBar(
           controller: _tabCtrl,
           labelColor: Color(theme.actionBarText),

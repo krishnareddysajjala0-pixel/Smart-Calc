@@ -20,6 +20,7 @@ import 'widgets/keypad_panel.dart';
 import 'widgets/result_detail_dialog.dart';
 import 'widgets/syntax_text_controller.dart';
 import 'screens/files_screen.dart';
+import 'screens/google_drive_backup_screen.dart';
 import 'screens/help_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/user_extensions_screen.dart';
@@ -1598,6 +1599,36 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           children: [
             Column(
               children: [
+                if (widget.controller.shouldOfferInitialDriveRestore &&
+                    widget.controller.driveRemoteSummary != null)
+                  MaterialBanner(
+                    key: const Key('drive_restore_banner'),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                    leading: const Icon(Icons.cloud_download_outlined,
+                        color: Color(0xFF1E8E3E)),
+                    content: Text(
+                      'Google Drive backup found (${widget.controller.driveRemoteSummary!.folderCount} folders, ${widget.controller.driveRemoteSummary!.fileCount} files). Restore data?',
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: widget
+                            .controller.dismissInitialDriveRestorePrompt,
+                        child: const Text('DISMISS'),
+                      ),
+                      FilledButton(
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => GoogleDriveBackupScreen(
+                              controller: widget.controller,
+                            ),
+                          ),
+                        ),
+                        child: const Text('RESTORE'),
+                      ),
+                    ],
+                  ),
                 Expanded(
                   child: _buildWorkspaceArea(theme, settings, eval, fontFam),
                 ),

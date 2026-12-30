@@ -148,6 +148,11 @@ class AppSettings {
   final String passcode;
   final bool biometricEnabled;
 
+  // Google Drive Cloud Backup
+  final bool googleDriveAutoBackup;
+  final bool googleDriveIncludeSettings;
+  final String googleDriveCustomClientId;
+
   // Appearance (separate Light and Dark themes per v2.25.110)
   final AppThemeMode appThemeMode;
   final CalcThemeColors lightTheme;
@@ -204,6 +209,9 @@ class AppSettings {
     this.passcodeEnabled = false,
     this.passcode = '',
     this.biometricEnabled = false,
+    this.googleDriveAutoBackup = false,
+    this.googleDriveIncludeSettings = true,
+    this.googleDriveCustomClientId = '',
     this.appThemeMode = AppThemeMode.light,
     this.lightTheme = CalcThemePresets.iosTitanium,
     this.darkTheme = CalcThemePresets.iosObsidian,
@@ -271,6 +279,9 @@ class AppSettings {
     bool? passcodeEnabled,
     String? passcode,
     bool? biometricEnabled,
+    bool? googleDriveAutoBackup,
+    bool? googleDriveIncludeSettings,
+    String? googleDriveCustomClientId,
     AppThemeMode? appThemeMode,
     CalcThemeColors? lightTheme,
     CalcThemeColors? darkTheme,
@@ -331,6 +342,12 @@ class AppSettings {
       passcodeEnabled: passcodeEnabled ?? this.passcodeEnabled,
       passcode: passcode ?? this.passcode,
       biometricEnabled: biometricEnabled ?? this.biometricEnabled,
+      googleDriveAutoBackup:
+          googleDriveAutoBackup ?? this.googleDriveAutoBackup,
+      googleDriveIncludeSettings:
+          googleDriveIncludeSettings ?? this.googleDriveIncludeSettings,
+      googleDriveCustomClientId:
+          googleDriveCustomClientId ?? this.googleDriveCustomClientId,
       appThemeMode: appThemeMode ?? this.appThemeMode,
       lightTheme: lightTheme ?? this.lightTheme,
       darkTheme: darkTheme ?? this.darkTheme,
@@ -388,6 +405,9 @@ class AppSettings {
         'passcodeEnabled': passcodeEnabled,
         'passcode': passcode,
         'biometricEnabled': biometricEnabled,
+        'googleDriveAutoBackup': googleDriveAutoBackup,
+        'googleDriveIncludeSettings': googleDriveIncludeSettings,
+        'googleDriveCustomClientId': googleDriveCustomClientId,
         'appThemeMode': appThemeMode.index,
         'lightTheme': lightTheme.toJson(),
         'darkTheme': darkTheme.toJson(),
@@ -470,6 +490,11 @@ class AppSettings {
       passcodeEnabled: json['passcodeEnabled'] as bool? ?? false,
       passcode: json['passcode'] as String? ?? '',
       biometricEnabled: json['biometricEnabled'] as bool? ?? false,
+      googleDriveAutoBackup: json['googleDriveAutoBackup'] as bool? ?? false,
+      googleDriveIncludeSettings:
+          json['googleDriveIncludeSettings'] as bool? ?? true,
+      googleDriveCustomClientId:
+          json['googleDriveCustomClientId'] as String? ?? '',
       appThemeMode: enumVal(
           AppThemeMode.values, json['appThemeMode'], AppThemeMode.light),
       lightTheme: json['lightTheme'] is Map<String, dynamic>
