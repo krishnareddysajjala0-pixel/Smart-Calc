@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
+import '../../engine/calc_engine.dart';
+import '../../models/app_settings.dart';
 import '../../models/note_models.dart';
 import '../../services/note_export_service.dart';
 import '../../services/sound_haptic_service.dart';
@@ -309,6 +311,30 @@ class _FilesScreenState extends State<FilesScreen>
       }
     }
 
+    final evalByFileId = <String, SheetEvalResult>{};
+    double combinedFolderTotal = 0.0;
+    int numericFileCount = 0;
+    for (final file in files) {
+      if (file.content.trim().isEmpty) continue;
+      final eval = widget.controller.calcEngine.evaluateSheet(
+        text: file.content,
+        settings: widget.controller.settings,
+        userConstants: widget.controller.userConstants,
+        userFunctions: widget.controller.userFunctions,
+      );
+      evalByFileId[file.id] = eval;
+      if (!eval.total.isNaN && !eval.total.isInfinite) {
+        combinedFolderTotal += eval.total;
+        numericFileCount++;
+      }
+    }
+    final formattedFolderTotal = numericFileCount > 0
+        ? CalcEngine.formatNumber(
+            combinedFolderTotal,
+            widget.controller.settings,
+          )
+        : '';
+
     return Column(
       children: [
         Padding(
@@ -348,6 +374,51 @@ class _FilesScreenState extends State<FilesScreen>
               subtitle: const Text('Tap to go up'),
               onTap: () =>
                   setState(() => _activeFolderId = currentFolder?.parentId),
+            ),
+          ),
+        if (numericFileCount > 0)
+          Container(
+            key: const Key('files_folder_total_banner'),
+            margin: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFF9500).withAlpha(24),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: const Color(0xFFFF9500).withAlpha(75),
+              ),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.calculate_outlined,
+                  size: 18,
+                  color: Color(0xFFE67E00),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    currentFolder != null
+                        ? '${currentFolder.name} Total ($numericFileCount ${numericFileCount == 1 ? 'sheet' : 'sheets'})'
+                        : 'Combined Folder Total ($numericFileCount ${numericFileCount == 1 ? 'sheet' : 'sheets'})',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  formattedFolderTotal,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFFE67E00),
+                  ),
+                ),
+              ],
             ),
           ),
         Expanded(
@@ -401,19 +472,8 @@ class _FilesScreenState extends State<FilesScreen>
                     ),
                     ...files.map(
                       (file) {
-                        final hasText = file.content.trim().isNotEmpty;
-                        final totalPreview = hasText
-                            ? widget.controller.calcEngine
-                                .evaluateSheet(
-                                  text: file.content,
-                                  settings: widget.controller.settings,
-                                  userConstants:
-                                      widget.controller.userConstants,
-                                  userFunctions:
-                                      widget.controller.userFunctions,
-                                )
-                                .formattedTotal
-                            : null;
+                        final totalPreview =
+                            evalByFileId[file.id]?.formattedTotal;
                         return ListTile(
                           leading: Icon(
                             file.voiceMemos.isNotEmpty
@@ -492,6 +552,18 @@ class _FilesScreenState extends State<FilesScreen>
                                   if (act == 'pin') {
                                     await widget.controller
                                         .togglePinFile(file.id);
+                                  } else if (act == 'duplicate') {
+                                    await widget.controller.duplicateFile(file);
+                                    if (mounted) {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            'Duplicated "${file.title}"',
+                                          ),
+                                        ),
+                                      );
+                                    }
                                   } else if (act == 'share_png') {
                                     await _shareSavedFileAsFormat(
                                       file,
@@ -580,6 +652,17 @@ class _FilesScreenState extends State<FilesScreen>
                                     ),
                                   ),
                                   const PopupMenuItem(
+                                    value: 'duplicate',
+                                    child: Row(
+                                      children: [
+                                        Icon(Icons.content_copy_rounded,
+                                            size: 18),
+                                        SizedBox(width: 8),
+                                        Text('Duplicate'),
+                                      ],
+                                    ),
+                                  ),
+                                  const PopupMenuItem(
                                       value: 'history',
                                       child: Text('Version History')),
                                   const PopupMenuItem(
@@ -635,7 +718,16 @@ class _FilesScreenState extends State<FilesScreen>
   }
 
   Future<void> _handleSavedFileWhatsApp(SavedNoteFile file) async {
+    final pref = widget.controller.settings.whatsAppSharePreference;
     if (file.content.trim().isNotEmpty) {
+      if (file.voiceMemos.isEmpty && pref == WhatsAppSharePreference.image) {
+        await _directShareSavedFileWhatsApp(file, NoteExportFormat.png);
+        return;
+      }
+      if (file.voiceMemos.isEmpty && pref == WhatsAppSharePreference.pdf) {
+        await _directShareSavedFileWhatsApp(file, NoteExportFormat.pdf);
+        return;
+      }
       final choice = await NoteExportService.pickWhatsAppShareFormat(
         context,
         title: file.title,
@@ -690,6 +782,45 @@ class _FilesScreenState extends State<FilesScreen>
         subject: file.title,
       ),
     );
+  }
+
+  Future<void> _directShareSavedFileWhatsApp(
+    SavedNoteFile file,
+    NoteExportFormat fmt,
+  ) async {
+    final settings = widget.controller.settings;
+    final eval = widget.controller.calcEngine.evaluateSheet(
+      text: file.content,
+      settings: settings,
+      userConstants: widget.controller.userConstants,
+      userFunctions: widget.controller.userFunctions,
+    );
+    final status = await NoteExportService.exportAndShareNote(
+      format: fmt,
+      title: file.title,
+      noteText: file.content,
+      evalResult: eval,
+      settings: settings,
+      theme: settings.activeTheme(
+        MediaQuery.platformBrightnessOf(context) == Brightness.dark,
+      ),
+      calcEngine: widget.controller.calcEngine,
+      knownVars: eval.variables.keys.toSet(),
+      userConstants: widget.controller.userConstants,
+      userFunctions: widget.controller.userFunctions,
+      toWhatsApp: true,
+      includeTimestamp: settings.exportIncludeDate,
+    );
+    if (!mounted) return;
+    final msg = NoteExportService.statusMessageFor(
+      status: status,
+      format: fmt,
+      title: file.title,
+      toWhatsApp: true,
+    );
+    if (msg != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    }
   }
 
   Future<void> _shareSavedFileAsFormat(

@@ -3,6 +3,7 @@ import 'package:krishcalc/engine/calc_engine.dart';
 import 'package:krishcalc/engine/currency_converter.dart';
 import 'package:krishcalc/models/app_settings.dart';
 import 'package:krishcalc/models/note_models.dart';
+import 'package:krishcalc/models/note_templates.dart';
 
 void main() {
   late CalcEngine engine;
@@ -204,5 +205,26 @@ product(\$1, \$3)
     const newText = '50\n100\n200\n\$1 + \$2';
     final remapped = CalcEngine.remapLineReferences(oldText, newText, '\$');
     expect(remapped, '50\n100\n200\n\$2 + \$3');
+  });
+
+  test('Built-in templates evaluate cleanly without errors', () {
+    for (final t in kBuiltInNoteTemplates) {
+      final res = engine.evaluateSheet(text: t.content, settings: settings);
+      expect(res.total.isNaN, isFalse, reason: 'Template ${t.id} NaN');
+      expect(res.total.isInfinite, isFalse, reason: 'Template ${t.id} Inf');
+    }
+    final grocery = engine.evaluateSheet(
+      text: kBuiltInNoteTemplates.firstWhere((t) => t.id == 'grocery').content,
+      settings: settings,
+    );
+    expect(grocery.total, closeTo(1031.0, 1e-6));
+    expect(grocery.formattedTotal, '₹1,031');
+
+    final gst = engine.evaluateSheet(
+      text: kBuiltInNoteTemplates.firstWhere((t) => t.id == 'gst_bill').content,
+      settings: settings,
+    );
+    expect(gst.total, closeTo(2006.0, 1e-6));
+    expect(gst.formattedTotal, '₹2,006');
   });
 }

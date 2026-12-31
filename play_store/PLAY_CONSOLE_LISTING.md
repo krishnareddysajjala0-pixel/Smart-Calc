@@ -3,7 +3,7 @@
 ## 1. App Identity & Versioning
 - **App Name:** `Smart Calc` (10 / 30 chars)
 - **Package / Application ID:** `com.krish.calc`
-- **Version:** `1.2.5+8` (`versionCode = 8`, `versionName = "1.2.5"` in `pubspec.yaml`)
+- **Version:** `1.2.6+8` (`versionCode = 8`, `versionName = "1.2.6"` in `pubspec.yaml`)
 - **SDK Targets:** `compileSdk = 36`, `targetSdk = 36`, `minSdk = 24` (satisfies Google Play API 35+ target requirement)
 - **Release Signing:** Configured via `android/key.properties` -> `android/app/smart-calc-upload.jks` (`alias: upload`, 2048-bit RSA, valid until 2054; both excluded from Git via `android/.gitignore`).
   - **Upload Key SHA-1:** `D7:3B:1F:F8:CF:49:6E:7D:2B:5C:74:83:0A:DF:C9:F0:D8:A3:5C:C8`
@@ -63,12 +63,12 @@ Output path when run on an unrestricted build host / CI runner:
 
 ---
 
-## 6. Release Notes (`v1.2.5`, `versionCode = 8`) — Ready to Paste (≤ 500 chars)
+## 6. Release Notes (`v1.2.6`, `versionCode = 8`) — Ready to Paste (≤ 500 chars)
 ```xml
 <en-US>
-• Google Drive Backup & Restore: mirror folders, auto-sync notes/voice & restore on reinstall.
-• Top bar Undo/Redo & larger bottom keypad strip buttons on Android phones.
-• Top currency selector (₹ INR default) with auto regional formatting & Bold ("B") typing.
-• PNG/PDF Print Preview & Share to WhatsApp; Saved Files search, pinning & voice symbols.
+• Share to WhatsApp defaults to PNG image (configurable to Image, PDF, or Ask in Editor Settings).
+• Ready-made Sheet Templates (Grocery, 18% GST Bill, Budget, Trip Split) & Clear Sheet with Undo.
+• Combined Folder Total & Duplicate sheet in Saved Files; silent Google Drive restore on startup.
+• Redesigned Left Drawer, How to Use App full feature guide, & +91 9700836368 support contact.
 </en-US>
 ```

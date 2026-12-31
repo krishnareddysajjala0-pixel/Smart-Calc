@@ -794,11 +794,13 @@ class VoiceService extends ChangeNotifier {
   }
 
   Future<void> stopPlayback() async {
+    final wasPlaying = _isPlaying || _playingFilePath != null;
     _isPlaying = false;
     _playingFilePath = null;
     _playbackPositionMs = 0;
     _playbackDurationMs = 0;
     notifyListeners();
+    if (!wasPlaying) return;
     if (kIsWeb) {
       WebCapabilities.stopAudio();
       return;

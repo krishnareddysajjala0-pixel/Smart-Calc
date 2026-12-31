@@ -505,6 +505,7 @@ class CalcEngine {
   /// Strips `//` comments, `;` suffix comments, and `<memo>:` prefix comments.
   String _stripComments(String line) {
     String s = line;
+    final hasAtPrefix = s.trimLeft().startsWith('@');
     final slashIdx = s.indexOf('//');
     if (slashIdx != -1) {
       s = s.substring(0, slashIdx);
@@ -516,6 +517,9 @@ class CalcEngine {
     final colonIdx = s.indexOf(':');
     if (colonIdx != -1) {
       s = s.substring(colonIdx + 1);
+      if (hasAtPrefix && !s.trimLeft().startsWith('@')) {
+        s = '@ $s';
+      }
     }
     return s;
   }

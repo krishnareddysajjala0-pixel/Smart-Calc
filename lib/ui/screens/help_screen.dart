@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../../services/sound_haptic_service.dart';
 import '../../state/app_controller.dart';
 
 class HelpScreen extends StatelessWidget {
@@ -46,6 +48,122 @@ class HelpScreen extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.all(12),
           children: [
+            Card(
+              key: const Key('help_contact_card'),
+              margin: const EdgeInsets.only(bottom: 12),
+              elevation: 0,
+              color: Theme.of(context)
+                  .colorScheme
+                  .surfaceContainerHighest
+                  .withAlpha(110),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: BorderSide(
+                  color: Theme.of(context).dividerColor.withAlpha(90),
+                ),
+              ),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () {
+                  Clipboard.setData(
+                    const ClipboardData(text: '+91 9700836368'),
+                  );
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Copied support number +91 9700836368'),
+                      duration: Duration(seconds: 2),
+                    ),
+                  );
+                },
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: Color(theme.actionBarBg),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(
+                          Icons.support_agent,
+                          color: Color(theme.actionBarText),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Support & Contact',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: Theme.of(context).colorScheme.primary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            SelectableText(
+                              '+91 9700836368',
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.3,
+                                color: Theme.of(context).colorScheme.onSurface,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Tap card to copy or message on WhatsApp',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurface
+                                    .withAlpha(165),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Copy number',
+                        onPressed: () {
+                          Clipboard.setData(
+                            const ClipboardData(text: '+91 9700836368'),
+                          );
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content:
+                                  Text('Copied support number +91 9700836368'),
+                              duration: Duration(seconds: 2),
+                            ),
+                          );
+                        },
+                        icon: Icon(
+                          Icons.copy_rounded,
+                          size: 20,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Chat on WhatsApp',
+                        onPressed: () => SoundHapticService.openExternalUrl(
+                          'https://wa.me/919700836368',
+                        ),
+                        icon: const Icon(
+                          Icons.chat_rounded,
+                          size: 20,
+                          color: Color(0xFF25D366),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           section('Basic Calculations & Mixed Text', [
             '• Write math and words naturally on any line:',
             '  \$4.99 * 10packs + \$5.9(shipping)  →  55.8',

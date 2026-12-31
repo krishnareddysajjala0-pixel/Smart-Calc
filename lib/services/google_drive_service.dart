@@ -300,20 +300,8 @@ class GoogleSignInDriveAuthProvider implements DriveAuthProvider {
       final clientId = GoogleDriveConfig.resolveWebClientId(customClientId);
       if (kIsWeb && clientId.isEmpty) return null;
       await _ensureInitialized(customClientId);
-      if (GoogleSignIn.instance.supportsAuthenticate()) {
-        try {
-          final attempt =
-              GoogleSignIn.instance.attemptLightweightAuthentication();
-          final acc = attempt == null ? null : await attempt;
-          if (acc != null) {
-            _account = acc;
-            return DriveAccountSession(
-              email: acc.email,
-              displayName: acc.displayName,
-            );
-          }
-        } catch (_) {}
-      }
+      // Use scope-only silent check (`promptIfUnauthorized: false`) so opening
+      // the app never pops Android Credential Manager's "Signing you in" dialog.
       final silentAuthz = await GoogleSignIn.instance.authorizationClient
           .authorizationForScopes(const [GoogleDriveConfig.driveFileScope]);
       if (silentAuthz == null) return null;
@@ -519,13 +507,6 @@ class GoogleSignInDriveAuthProvider implements DriveAuthProvider {
     var stage = 'Drive token refresh';
     try {
       if (GoogleSignIn.instance.supportsAuthenticate()) {
-        if (_account == null) {
-          try {
-            final attempt =
-                GoogleSignIn.instance.attemptLightweightAuthentication();
-            _account = attempt == null ? null : await attempt;
-          } catch (_) {}
-        }
         if (_account == null && interactive) {
           try {
             stage = 'account sign-in';

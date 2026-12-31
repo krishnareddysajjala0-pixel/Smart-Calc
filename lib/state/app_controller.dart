@@ -8,6 +8,7 @@ import '../engine/currency_converter.dart';
 import '../models/app_settings.dart';
 import '../models/keypad_models.dart';
 import '../models/note_models.dart';
+import '../models/note_templates.dart';
 import '../services/floating_service.dart';
 import '../services/google_drive_service.dart';
 import '../services/storage_service.dart';
@@ -309,6 +310,51 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Clears the active sheet while pushing the previous text to Undo history.
+  Future<void> clearCurrentSheet({bool clearVoiceMemos = false}) async {
+    if (_currentText.isEmpty && (!clearVoiceMemos || _currentVoiceMemos.isEmpty)) {
+      return;
+    }
+    if (_currentText.isNotEmpty) {
+      _undoStack.add(
+        UndoEntry(
+          _currentText,
+          TextSelection.collapsed(offset: _currentText.length),
+        ),
+      );
+      if (_undoStack.length > 100) _undoStack.removeAt(0);
+      _redoStack.clear();
+      _currentText = '';
+      recompute();
+      await _storage.saveCurrentNote('', _currentFileId);
+      FloatingWidgetServiceBridge.syncNoteText('');
+    }
+    if (clearVoiceMemos && _currentVoiceMemos.isNotEmpty) {
+      _currentVoiceMemos = [];
+      await _storage.saveCurrentVoiceMemos(const []);
+      await voiceService.stopPlayback();
+    }
+    notifyListeners();
+  }
+
+  /// Opens a built-in template on a fresh sheet (saving any unsaved note as a Draft).
+  Future<void> applyTemplate(NoteTemplate template) async {
+    if (hasSaveableContent && _currentFileId == null) {
+      await _addDraft(_currentText, voiceMemos: _currentVoiceMemos);
+    }
+    _undoStack.clear();
+    _redoStack.clear();
+    _currentFileId = null;
+    _currentVoiceMemos = [];
+    _currentText = template.content;
+    recompute();
+    FloatingWidgetServiceBridge.syncNoteText(_currentText);
+    notifyListeners();
+    await _storage.saveCurrentNote(_currentText, null);
+    await _storage.saveCurrentVoiceMemos(const []);
+    await voiceService.stopPlayback();
+  }
+
   Future<void> _addDraft(
     String content, {
     List<VoiceMemoAttachment> voiceMemos = const [],
@@ -608,6 +654,34 @@ class AppController extends ChangeNotifier {
       _scheduleAutoDriveBackup();
       notifyListeners();
     }
+  }
+
+  Future<SavedNoteFile> duplicateFile(SavedNoteFile source) async {
+    final now = DateTime.now();
+    final memosCopy = List<VoiceMemoAttachment>.from(source.voiceMemos);
+    final copy = SavedNoteFile(
+      id: '${now.microsecondsSinceEpoch}_dup',
+      title: '${source.title} (Copy)',
+      content: source.content,
+      folderId: source.folderId,
+      createdAt: now,
+      updatedAt: now,
+      isPinned: false,
+      voiceMemos: memosCopy,
+      history: [
+        NoteVersion(
+          id: '${now.microsecondsSinceEpoch}_dupv',
+          savedAt: now,
+          content: source.content,
+          voiceMemos: memosCopy,
+        ),
+      ],
+    );
+    _files.add(copy);
+    await _storage.saveFiles(_files);
+    _scheduleAutoDriveBackup();
+    notifyListeners();
+    return copy;
   }
 
   Future<void> createFolder(String name, {String? parentId}) async {

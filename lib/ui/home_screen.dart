@@ -10,6 +10,7 @@ import '../../engine/currency_converter.dart';
 import '../../models/app_settings.dart';
 import '../../models/keypad_models.dart';
 import '../../models/note_models.dart';
+import '../../models/note_templates.dart';
 import '../../models/theme_presets.dart';
 import '../../services/floating_service.dart';
 import '../../services/note_export_service.dart';
@@ -23,6 +24,7 @@ import 'widgets/syntax_text_controller.dart';
 import 'screens/files_screen.dart';
 import 'screens/google_drive_backup_screen.dart';
 import 'screens/help_screen.dart';
+import 'screens/how_to_use_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/user_extensions_screen.dart';
 
@@ -731,7 +733,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     });
   }
 
-  Future<void> _shareCurrentNoteToWhatsApp() async {
+  Future<void> _shareCurrentNoteTextToWhatsApp() async {
     final title = widget.controller.currentFile?.title ?? 'Smart Calc Note';
     final hasText = widget.controller.currentText.trim().isNotEmpty;
     final noteText =
@@ -767,6 +769,72 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         subject: title,
       ),
     );
+  }
+
+  /// Shares the current note directly to WhatsApp according to
+  /// `settings.whatsAppSharePreference` (PNG image by default; audio/text fallback
+  /// if the sheet has no text).
+  Future<void> _shareCurrentNoteToWhatsApp() async {
+    final hasText = widget.controller.currentText.trim().isNotEmpty;
+    if (!hasText) {
+      await _shareCurrentNoteTextToWhatsApp();
+      return;
+    }
+
+    final title = widget.controller.currentFile?.title ?? 'Smart Calc Note';
+    final settings = widget.controller.settings;
+    NoteExportFormat targetFormat;
+    switch (settings.whatsAppSharePreference) {
+      case WhatsAppSharePreference.image:
+        targetFormat = NoteExportFormat.png;
+        break;
+      case WhatsAppSharePreference.pdf:
+        targetFormat = NoteExportFormat.pdf;
+        break;
+      case WhatsAppSharePreference.ask:
+        final choice = await NoteExportService.pickWhatsAppShareFormat(
+          context,
+          title: title,
+          voiceMemoCount: widget.controller.currentVoiceMemos.length,
+        );
+        if (!mounted || choice == null) return;
+        if (choice == WhatsAppShareFormat.text) {
+          await _shareCurrentNoteTextToWhatsApp();
+          return;
+        }
+        targetFormat = choice == WhatsAppShareFormat.pdf
+            ? NoteExportFormat.pdf
+            : NoteExportFormat.png;
+        break;
+    }
+
+    final theme = settings.activeTheme(
+      MediaQuery.platformBrightnessOf(context) == Brightness.dark,
+    );
+    final status = await NoteExportService.exportAndShareNote(
+      format: targetFormat,
+      title: title,
+      noteText: widget.controller.currentText,
+      evalResult: widget.controller.evalResult,
+      settings: settings,
+      theme: theme,
+      calcEngine: widget.controller.calcEngine,
+      knownVars: widget.controller.evalResult.variables.keys.toSet(),
+      userConstants: widget.controller.userConstants,
+      userFunctions: widget.controller.userFunctions,
+      toWhatsApp: true,
+      includeTimestamp: settings.exportIncludeDate,
+    );
+    if (!mounted) return;
+    final msg = NoteExportService.statusMessageFor(
+      status: status,
+      format: targetFormat,
+      title: title,
+      toWhatsApp: true,
+    );
+    if (msg != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    }
   }
 
   Future<void> _shareCurrentNoteAsFormat(
@@ -1180,7 +1248,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   if (!mounted || choice == null) return;
                   switch (choice) {
                     case WhatsAppShareFormat.text:
-                      await _shareCurrentNoteToWhatsApp();
+                      await _shareCurrentNoteTextToWhatsApp();
                       break;
                     case WhatsAppShareFormat.png:
                       await _shareCurrentNoteAsFormat(
@@ -1367,6 +1435,134 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       MaterialPageRoute(
         builder: (_) => HelpScreen(controller: widget.controller),
       ),
+    );
+  }
+
+  void _openHowToUseScreen() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => HowToUseScreen(controller: widget.controller),
+      ),
+    );
+  }
+
+  Future<void> _showTemplatesSheet() async {
+    final chosen = await showModalBottomSheet<NoteTemplate>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        key: const Key('templates_picker_sheet'),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(ctx).height * 0.72,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const ListTile(
+                dense: true,
+                leading: Icon(
+                  Icons.dashboard_customize_outlined,
+                  color: Color(0xFF0A84FF),
+                ),
+                title: Text(
+                  'Ready-to-Use Sheet Templates',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                subtitle: Text(
+                  'Saves any current unsaved note to Drafts first',
+                ),
+              ),
+              const Divider(height: 1),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: kBuiltInNoteTemplates.length,
+                  separatorBuilder: (_, _) => const Divider(height: 0.7),
+                  itemBuilder: (_, i) {
+                    final t = kBuiltInNoteTemplates[i];
+                    return ListTile(
+                      title: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              t.title,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                                fontSize: 14.5,
+                              ),
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF0A84FF).withAlpha(26),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              t.category,
+                              style: const TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF0A84FF),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      subtitle: Text(t.description),
+                      onTap: () => Navigator.of(ctx).pop(t),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    await widget.controller.applyTemplate(chosen);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Loaded template "${chosen.title}"')),
+    );
+  }
+
+  Future<void> _confirmClearCurrentSheet() async {
+    if (widget.controller.currentText.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const Key('clear_sheet_confirm_dialog'),
+        title: const Text('Clear Sheet?'),
+        content: const Text(
+          'Clear all text on the current sheet? You can restore it anytime with Undo in the top bar.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('CANCEL'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFE53935),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('CLEAR'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await widget.controller.clearCurrentSheet();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Sheet cleared (tap Undo to restore)')),
     );
   }
 
@@ -2476,209 +2672,580 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final files = widget.controller.activeFiles;
     final drawerBg = Color(theme.sideMenuBg);
     final drawerText = Color(theme.sideMenuText);
+    final mutedText = drawerText.withAlpha(155);
+    final cardBg = theme.isDark
+        ? Colors.white.withAlpha(12)
+        : Colors.white.withAlpha(235);
+    final cardBorder = Color(theme.buttonBorder).withAlpha(theme.isDark ? 95 : 155);
+    final accent = theme.readableAccent;
+    final hasNoteText = widget.controller.currentText.trim().isNotEmpty;
+    final topPad = MediaQuery.paddingOf(context).top;
 
-    Widget item(IconData icon, String label, VoidCallback? onTap,
-        {bool enabled = true}) {
-      return ListTile(
-        dense: true,
-        enabled: enabled,
-        leading: Icon(icon,
-            color: enabled ? drawerText.withAlpha(200) : drawerText.withAlpha(80)),
-        title: Text(
-          label,
+    Widget sectionHeader(String title) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(18, 14, 16, 6),
+        child: Text(
+          title,
           style: TextStyle(
-            fontSize: 15,
-            color: enabled ? drawerText : drawerText.withAlpha(80),
+            fontSize: 11,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.9,
+            color: mutedText,
           ),
         ),
-        onTap: enabled
-            ? () {
-                Navigator.of(context).pop();
-                onTap?.call();
-              }
-            : null,
+      );
+    }
+
+    Widget drawerCard(List<Widget> children) {
+      return Container(
+        margin: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: cardBg,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: cardBorder, width: 0.8),
+          boxShadow: theme.isDark
+              ? null
+              : [
+                  BoxShadow(
+                    color: Colors.black.withAlpha(10),
+                    blurRadius: 10,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Material(
+          color: Colors.transparent,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: children,
+          ),
+        ),
+      );
+    }
+
+    Widget cardRow({
+      required IconData icon,
+      required Color iconColor,
+      required String label,
+      String? subtitle,
+      Widget? trailing,
+      VoidCallback? onTap,
+      bool enabled = true,
+      bool showDivider = false,
+    }) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (showDivider)
+            Divider(
+              height: 0.7,
+              indent: 56,
+              color: cardBorder.withAlpha(130),
+            ),
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: enabled
+                  ? () {
+                      Navigator.of(context).pop();
+                      onTap?.call();
+                    }
+                  : null,
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: (enabled ? iconColor : mutedText).withAlpha(
+                          theme.isDark ? 42 : 28,
+                        ),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(
+                        icon,
+                        size: 19,
+                        color: enabled ? iconColor : drawerText.withAlpha(80),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            label,
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w600,
+                              color: enabled
+                                  ? drawerText
+                                  : drawerText.withAlpha(85),
+                            ),
+                          ),
+                          if (subtitle != null) ...[
+                            const SizedBox(height: 1),
+                            Text(
+                              subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: enabled
+                                    ? mutedText
+                                    : drawerText.withAlpha(65),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    ?trailing,
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    Widget countPill(String text, {Color? tint}) {
+      final c = tint ?? accent;
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: c.withAlpha(theme.isDark ? 48 : 26),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Text(
+          text,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w700,
+            color: c,
+          ),
+        ),
+      );
+    }
+
+    Widget quickUndoRedoChip({
+      required IconData icon,
+      required String label,
+      required bool enabled,
+      required VoidCallback onTap,
+    }) {
+      final fg = enabled ? drawerText : drawerText.withAlpha(80);
+      return Expanded(
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: enabled
+                ? () {
+                    Navigator.of(context).pop();
+                    onTap();
+                  }
+                : null,
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              height: 36,
+              decoration: BoxDecoration(
+                color: drawerText.withAlpha(enabled ? (theme.isDark ? 22 : 12) : 6),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: cardBorder.withAlpha(enabled ? 180 : 75),
+                  width: 0.8,
+                ),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon, size: 17, color: fg),
+                  const SizedBox(width: 6),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: fg,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       );
     }
 
     return Drawer(
+      key: const Key('main_navigation_drawer'),
       backgroundColor: drawerBg,
       child: ListView(
-        padding: EdgeInsets.zero,
+        padding: EdgeInsets.only(bottom: 24 + MediaQuery.paddingOf(context).bottom),
         children: [
           Container(
-            height: 130,
-            color: Color(theme.sideMenuHeaderBg),
-            padding: const EdgeInsets.fromLTRB(16, 40, 12, 16),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color(theme.sideMenuHeaderBg),
+                  Color.lerp(
+                    Color(theme.sideMenuHeaderBg),
+                    Color(theme.keypadMenuColor),
+                    theme.isDark ? 0.22 : 0.14,
+                  )!,
+                ],
+              ),
+              border: Border(
+                bottom: BorderSide(color: cardBorder, width: 0.7),
+              ),
+            ),
+            padding: EdgeInsets.fromLTRB(16, topPad + 16, 12, 16),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Container(
-                  width: 42,
-                  height: 42,
+                  width: 44,
+                  height: 44,
                   decoration: BoxDecoration(
                     gradient: const LinearGradient(
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
-                      colors: [
-                        Color(0xFFFF9F0A),
-                        Color(0xFFFF6B00),
-                      ],
+                      colors: [Color(0xFFFF9F0A), Color(0xFFFF6B00)],
                     ),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: Colors.white.withAlpha(200),
-                      width: 1.5,
-                    ),
+                    borderRadius: BorderRadius.circular(13),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFFFF7A00).withAlpha(75),
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
                   ),
                   child: const Center(
                     child: Text(
                       '=',
                       style: TextStyle(
                         color: Colors.white,
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
+                        fontSize: 25,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
                   ),
                 ),
-                const SizedBox(width: 14),
+                const SizedBox(width: 13),
                 Expanded(
-                  child: Text(
-                    'Smart Calc',
-                    style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w600,
-                      color: Color(theme.sideMenuHeaderText),
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Smart Calc',
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.3,
+                          color: Color(theme.sideMenuHeaderText),
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${files.length} saved • ${drafts.length} drafts',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color:
+                              Color(theme.sideMenuHeaderText).withAlpha(175),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                IconButton(
-                  icon: Icon(
-                    theme.isDark ? Icons.light_mode : Icons.dark_mode,
-                    color: Color(theme.sideMenuHeaderText),
+                Container(
+                  decoration: BoxDecoration(
+                    color: Color(theme.sideMenuHeaderText).withAlpha(24),
+                    borderRadius: BorderRadius.circular(12),
                   ),
-                  tooltip: 'Switch Light/Dark theme',
-                  onPressed: () {
-                    final nextMode = theme.isDark
-                        ? AppThemeMode.light
-                        : AppThemeMode.dark;
-                    widget.controller.updateSettings(
-                      settings.copyWith(appThemeMode: nextMode),
-                    );
-                  },
+                  child: IconButton(
+                    icon: Icon(
+                      theme.isDark ? Icons.light_mode : Icons.dark_mode,
+                      color: Color(theme.sideMenuHeaderText),
+                    ),
+                    tooltip: 'Switch Light/Dark theme',
+                    onPressed: () {
+                      final nextMode = theme.isDark
+                          ? AppThemeMode.light
+                          : AppThemeMode.dark;
+                      widget.controller.updateSettings(
+                        settings.copyWith(appThemeMode: nextMode),
+                      );
+                    },
+                  ),
                 ),
               ],
             ),
           ),
-          item(Icons.add, 'New File', () => widget.controller.newFile()),
-          item(Icons.save_rounded, 'Save', _showSaveDialog),
-          item(Icons.ios_share, 'Export', _showExportMenu),
-          item(
-            Icons.chat_rounded,
-            'Share to WhatsApp',
-            _shareCurrentNoteToWhatsApp,
-            enabled: widget.controller.hasSaveableContent,
-          ),
-          const Divider(height: 1),
-          item(
-            Icons.undo,
-            'Undo',
-            () {
-              final entry = widget.controller.undo(_editorCtrl.selection);
-              if (entry != null) {
-                _editorCtrl.value = TextEditingValue(
-                  text: entry.text,
-                  selection: entry.selection,
-                );
-              }
-            },
-            enabled: widget.controller.canUndo,
-          ),
-          item(
-            Icons.redo,
-            'Redo',
-            () {
-              final entry = widget.controller.redo(_editorCtrl.selection);
-              if (entry != null) {
-                _editorCtrl.value = TextEditingValue(
-                  text: entry.text,
-                  selection: entry.selection,
-                );
-              }
-            },
-            enabled: widget.controller.canRedo,
-          ),
-          item(
-            Icons.format_indent_increase,
-            'Format expression',
-            () => widget.controller.formatCurrentExpression(),
-          ),
-          const Divider(height: 1),
-          item(Icons.settings, 'Settings', _openSettingsScreen),
-          item(Icons.help_outline, 'Online Help', _openHelpScreen),
-          item(
-            Icons.picture_in_picture_alt,
-            'Floating Widget',
-            () => widget.controller.toggleInAppFloatingWidget(),
-          ),
-          const Divider(height: 1),
-          ListTile(
-            dense: true,
-            title: Text(
-              'Drafts (${drafts.length})',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 14,
-                color: drawerText,
+          sectionHeader('QUICK ACTIONS'),
+          drawerCard([
+            cardRow(
+              icon: Icons.note_add_outlined,
+              iconColor: const Color(0xFF007AFF),
+              label: 'New File',
+              subtitle: 'Start a fresh sheet',
+              onTap: () => widget.controller.newFile(),
+            ),
+            cardRow(
+              icon: Icons.dashboard_customize_outlined,
+              iconColor: const Color(0xFF0A84FF),
+              label: 'Templates',
+              subtitle: 'Grocery, GST bill, budget & trip split',
+              showDivider: true,
+              onTap: _showTemplatesSheet,
+            ),
+            cardRow(
+              icon: Icons.save_rounded,
+              iconColor: const Color(0xFF1E8E3E),
+              label: 'Save',
+              subtitle: widget.controller.currentFile?.title ?? 'Save current note',
+              showDivider: true,
+              onTap: _showSaveDialog,
+            ),
+            cardRow(
+              icon: Icons.ios_share_rounded,
+              iconColor: const Color(0xFFFF9500),
+              label: 'Export',
+              subtitle: 'Image (PNG), PDF or text',
+              showDivider: true,
+              onTap: _showExportMenu,
+            ),
+            cardRow(
+              icon: Icons.chat_rounded,
+              iconColor: const Color(0xFF25D366),
+              label: 'Share to WhatsApp',
+              subtitle: !hasNoteText
+                  ? 'Send voice recording'
+                  : (settings.whatsAppSharePreference ==
+                          WhatsAppSharePreference.pdf
+                      ? 'Sends sheet PDF by default'
+                      : settings.whatsAppSharePreference ==
+                              WhatsAppSharePreference.ask
+                          ? 'Choose Image, PDF or text'
+                          : 'Sends sheet image by default'),
+              trailing: countPill(
+                !hasNoteText
+                    ? 'AUDIO'
+                    : (settings.whatsAppSharePreference ==
+                            WhatsAppSharePreference.pdf
+                        ? 'PDF'
+                        : settings.whatsAppSharePreference ==
+                                WhatsAppSharePreference.ask
+                            ? 'ASK'
+                            : 'IMAGE'),
+                tint: const Color(0xFF1B9A3E),
               ),
+              enabled: widget.controller.hasSaveableContent,
+              showDivider: true,
+              onTap: _shareCurrentNoteToWhatsApp,
             ),
-            trailing: Icon(
-              _draftsExpandedInDrawer ? Icons.expand_less : Icons.expand_more,
-              color: drawerText,
+            cardRow(
+              icon: Icons.cleaning_services_outlined,
+              iconColor: const Color(0xFFE53935),
+              label: 'Clear Sheet',
+              subtitle: 'Wipe current text safely (Undo supported)',
+              enabled: widget.controller.currentText.isNotEmpty,
+              showDivider: true,
+              onTap: _confirmClearCurrentSheet,
             ),
-            onTap: () => setState(
-                () => _draftsExpandedInDrawer = !_draftsExpandedInDrawer),
-          ),
-          if (_draftsExpandedInDrawer)
-            ...drafts.take(6).map(
-                  (d) => ListTile(
-                    dense: true,
-                    leading: Icon(Icons.description_outlined,
-                        size: 18, color: drawerText.withAlpha(180)),
-                    title: Text(
-                      d.previewTitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 13.5, color: drawerText),
-                    ),
-                    trailing: IconButton(
-                      icon: Icon(Icons.delete_outline,
-                          size: 18, color: drawerText.withAlpha(160)),
-                      onPressed: () => widget.controller.deleteDraft(d.id),
-                    ),
-                    onTap: () {
-                      Navigator.of(context).pop();
-                      widget.controller.openDraft(d);
-                    },
+          ]),
+          sectionHeader('LIBRARY & BACKUP'),
+          drawerCard([
+            cardRow(
+              icon: Icons.folder_rounded,
+              iconColor: const Color(0xFFFF9500),
+              label: 'Saved Files (${files.length})',
+              subtitle: 'Folders, search & version history',
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  countPill('${files.length}'),
+                  const SizedBox(width: 4),
+                  Icon(Icons.chevron_right_rounded, size: 19, color: mutedText),
+                ],
+              ),
+              onTap: _openFilesScreen,
+            ),
+            Divider(
+              height: 0.7,
+              indent: 56,
+              color: cardBorder.withAlpha(130),
+            ),
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: () => setState(
+                    () => _draftsExpandedInDrawer = !_draftsExpandedInDrawer),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF5856D6)
+                              .withAlpha(theme.isDark ? 42 : 28),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(
+                          Icons.edit_note_rounded,
+                          size: 20,
+                          color: Color(0xFF5856D6),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'Drafts (${drafts.length})',
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w600,
+                            color: drawerText,
+                          ),
+                        ),
+                      ),
+                      countPill('${drafts.length}',
+                          tint: const Color(0xFF5856D6)),
+                      const SizedBox(width: 4),
+                      Icon(
+                        _draftsExpandedInDrawer
+                            ? Icons.expand_less_rounded
+                            : Icons.expand_more_rounded,
+                        size: 20,
+                        color: mutedText,
+                      ),
+                    ],
                   ),
                 ),
-          ListTile(
-            dense: true,
-            leading: Icon(Icons.folder_outlined, color: drawerText),
-            title: Text(
-              'Saved Files (${files.length})',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 14,
-                color: drawerText,
               ),
             ),
-            trailing: Icon(Icons.chevron_right, color: drawerText),
-            onTap: () {
-              Navigator.of(context).pop();
-              _openFilesScreen();
-            },
-          ),
+            if (_draftsExpandedInDrawer) ...[
+              for (final d in drafts.take(6))
+                ListTile(
+                  dense: true,
+                  contentPadding: const EdgeInsets.only(left: 56, right: 8),
+                  leading: Icon(Icons.description_outlined,
+                      size: 17, color: mutedText),
+                  title: Text(
+                    d.previewTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13, color: drawerText),
+                  ),
+                  trailing: IconButton(
+                    icon: Icon(Icons.delete_outline_rounded,
+                        size: 18, color: mutedText),
+                    onPressed: () => widget.controller.deleteDraft(d.id),
+                  ),
+                  onTap: () {
+                    Navigator.of(context).pop();
+                    widget.controller.openDraft(d);
+                  },
+                ),
+            ],
+            cardRow(
+              icon: widget.controller.isDriveConnected
+                  ? Icons.cloud_done_rounded
+                  : Icons.cloud_upload_outlined,
+              iconColor: widget.controller.isDriveConnected
+                  ? const Color(0xFF1E8E3E)
+                  : const Color(0xFF0A84FF),
+              label: 'Google Drive Backup',
+              subtitle: widget.controller.isDriveConnected
+                  ? '${widget.controller.driveMapping.accountEmail} • Synced'
+                  : 'Mirror folders & auto-backup',
+              showDivider: true,
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => GoogleDriveBackupScreen(
+                      controller: widget.controller,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ]),
+          sectionHeader('TOOLS & SETTINGS'),
+          drawerCard([
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+              child: Row(
+                children: [
+                  quickUndoRedoChip(
+                    icon: Icons.undo_rounded,
+                    label: 'Undo',
+                    enabled: widget.controller.canUndo,
+                    onTap: _handleUndo,
+                  ),
+                  const SizedBox(width: 8),
+                  quickUndoRedoChip(
+                    icon: Icons.redo_rounded,
+                    label: 'Redo',
+                    enabled: widget.controller.canRedo,
+                    onTap: _handleRedo,
+                  ),
+                ],
+              ),
+            ),
+            cardRow(
+              icon: Icons.auto_fix_high_rounded,
+              iconColor: const Color(0xFF00897B),
+              label: 'Format expression',
+              subtitle: 'Tidy spaces & operators',
+              showDivider: true,
+              onTap: () => widget.controller.formatCurrentExpression(),
+            ),
+            cardRow(
+              icon: Icons.picture_in_picture_alt_rounded,
+              iconColor: const Color(0xFFAF52DE),
+              label: 'Floating Widget',
+              trailing: widget.controller.inAppFloatingVisible
+                  ? countPill('ON', tint: const Color(0xFF1E8E3E))
+                  : null,
+              showDivider: true,
+              onTap: () => widget.controller.toggleInAppFloatingWidget(),
+            ),
+            cardRow(
+              icon: Icons.menu_book_rounded,
+              iconColor: const Color(0xFF0A84FF),
+              label: 'How to Use App',
+              subtitle: 'All features, examples & support contact',
+              showDivider: true,
+              onTap: _openHowToUseScreen,
+            ),
+            cardRow(
+              icon: Icons.settings_rounded,
+              iconColor: const Color(0xFF636366),
+              label: 'Settings',
+              subtitle: 'Themes, keypad, voice & lock',
+              showDivider: true,
+              onTap: _openSettingsScreen,
+            ),
+            cardRow(
+              icon: Icons.help_outline_rounded,
+              iconColor: const Color(0xFF32ADE6),
+              label: 'Online Help',
+              subtitle: 'Formulas, syntax & examples',
+              showDivider: true,
+              onTap: _openHelpScreen,
+            ),
+          ]),
         ],
       ),
     );

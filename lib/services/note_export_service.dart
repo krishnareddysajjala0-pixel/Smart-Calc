@@ -103,15 +103,36 @@ class NoteExportService {
             const Divider(height: 1),
             ListTile(
               dense: true,
-              leading: const Icon(Icons.notes_rounded),
-              title: const Text('Send as Text'),
-              subtitle: Text(textSub),
-              onTap: () => Navigator.of(ctx).pop(WhatsAppShareFormat.text),
-            ),
-            ListTile(
-              dense: true,
-              leading: const Icon(Icons.image_outlined),
-              title: const Text('Send as Image (PNG)'),
+              leading:
+                  const Icon(Icons.image_outlined, color: Color(0xFF25D366)),
+              title: Row(
+                children: [
+                  const Flexible(
+                    child: Text(
+                      'Send as Image (PNG)',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF25D366).withAlpha(30),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: const Text(
+                      'Default',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF1B9A3E),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
               subtitle: const Text('Sheet image with calculations & total'),
               onTap: () => Navigator.of(ctx).pop(WhatsAppShareFormat.png),
             ),
@@ -121,6 +142,13 @@ class NoteExportService {
               title: const Text('Send as PDF'),
               subtitle: const Text('Printable A4 PDF document'),
               onTap: () => Navigator.of(ctx).pop(WhatsAppShareFormat.pdf),
+            ),
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.notes_rounded),
+              title: const Text('Send as Text'),
+              subtitle: Text(textSub),
+              onTap: () => Navigator.of(ctx).pop(WhatsAppShareFormat.text),
             ),
           ],
         ),

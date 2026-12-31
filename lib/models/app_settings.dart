@@ -25,6 +25,8 @@ enum KeypadButtonSize { small, medium, large }
 
 enum AppThemeMode { light, dark, system }
 
+enum WhatsAppSharePreference { image, pdf, ask }
+
 enum TabletLayoutMode { auto, phone, tablet }
 
 class ResultDialogConfig {
@@ -122,6 +124,7 @@ class AppSettings {
   final String voiceLocaleId;
   final bool exportIncludeDate;
   final String exportBusinessHeader;
+  final WhatsAppSharePreference whatsAppSharePreference;
 
   // Keypad Settings
   final KeyArrangement keyArrangement;
@@ -192,6 +195,7 @@ class AppSettings {
     this.voiceLocaleId = '',
     this.exportIncludeDate = true,
     this.exportBusinessHeader = '',
+    this.whatsAppSharePreference = WhatsAppSharePreference.image,
     this.keyArrangement = KeyArrangement.calculator,
     this.buttonTextSize = KeypadButtonSize.medium,
     this.vibrateOnTouch = true,
@@ -262,6 +266,7 @@ class AppSettings {
     String? voiceLocaleId,
     bool? exportIncludeDate,
     String? exportBusinessHeader,
+    WhatsAppSharePreference? whatsAppSharePreference,
     KeyArrangement? keyArrangement,
     KeypadButtonSize? buttonTextSize,
     bool? vibrateOnTouch,
@@ -321,6 +326,8 @@ class AppSettings {
       exportIncludeDate: exportIncludeDate ?? this.exportIncludeDate,
       exportBusinessHeader:
           exportBusinessHeader ?? this.exportBusinessHeader,
+      whatsAppSharePreference:
+          whatsAppSharePreference ?? this.whatsAppSharePreference,
       keyArrangement: keyArrangement ?? this.keyArrangement,
       buttonTextSize: buttonTextSize ?? this.buttonTextSize,
       vibrateOnTouch: vibrateOnTouch ?? this.vibrateOnTouch,
@@ -388,6 +395,7 @@ class AppSettings {
         'voiceLocaleId': voiceLocaleId,
         'exportIncludeDate': exportIncludeDate,
         'exportBusinessHeader': exportBusinessHeader,
+        'whatsAppSharePreference': whatsAppSharePreference.index,
         'keyArrangement': keyArrangement.index,
         'buttonTextSize': buttonTextSize.index,
         'vibrateOnTouch': vibrateOnTouch,
@@ -465,6 +473,10 @@ class AppSettings {
       voiceLocaleId: json['voiceLocaleId'] as String? ?? '',
       exportIncludeDate: json['exportIncludeDate'] as bool? ?? true,
       exportBusinessHeader: json['exportBusinessHeader'] as String? ?? '',
+      whatsAppSharePreference: enumVal(
+          WhatsAppSharePreference.values,
+          json['whatsAppSharePreference'],
+          WhatsAppSharePreference.image),
       keyArrangement: enumVal(KeyArrangement.values, json['keyArrangement'],
           KeyArrangement.calculator),
       buttonTextSize: enumVal(KeypadButtonSize.values, json['buttonTextSize'],

@@ -825,116 +825,163 @@ class _EditorSettingsPage extends StatelessWidget {
   final AppController controller;
   const _EditorSettingsPage({required this.controller});
 
+  static String _whatsAppPrefLabel(WhatsAppSharePreference pref) {
+    switch (pref) {
+      case WhatsAppSharePreference.image:
+        return 'Image (PNG) — Default';
+      case WhatsAppSharePreference.pdf:
+        return 'PDF Document';
+      case WhatsAppSharePreference.ask:
+        return 'Ask Every Time (Image / PDF / Text)';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final s = controller.settings;
-    final theme = s.activeTheme(
-        MediaQuery.platformBrightnessOf(context) == Brightness.dark);
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (context, _) {
+        final s = controller.settings;
+        final theme = s.activeTheme(
+            MediaQuery.platformBrightnessOf(context) == Brightness.dark);
 
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Color(theme.actionBarBg),
-        foregroundColor: Color(theme.actionBarText),
-        title: const Text('Editor Settings'),
-      ),
-      body: ListView(
-        children: [
-          ListTile(
-            title: const Text('Font'),
-            subtitle: Text(s.fontFamily),
-            onTap: () async {
-              final v = await _pickOption<String>(
-                context,
-                'Font',
-                const [
-                  _Opt('Sans', 'Sans (Default)'),
-                  _Opt('Monospace', 'Monospace'),
-                  _Opt('Serif', 'Serif'),
-                ],
-                s.fontFamily,
-              );
-              if (v != null) {
-                controller.updateSettings(s.copyWith(fontFamily: v));
-              }
-            },
+        return Scaffold(
+          appBar: AppBar(
+            backgroundColor: Color(theme.actionBarBg),
+            foregroundColor: Color(theme.actionBarText),
+            title: const Text('Editor Settings'),
           ),
-          ListTile(
-            title: const Text('Text size (Editor & Results)'),
-            subtitle: Text('${s.textSize.round()} sp'),
-            onTap: () async {
-              final v = await _pickOption<double>(
-                context,
-                'Text size',
-                [
-                  for (final sz in [12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0])
-                    _Opt(sz, '${sz.round()} sp')
-                ],
-                s.textSize,
-              );
-              if (v != null) {
-                controller.updateSettings(s.copyWith(
-                  textSize: v,
-                  resultTextSize: v,
-                  lineNoTextSize: (v - 1).clamp(11.0, 24.0),
-                  totalTextSize: v,
-                ));
-              }
-            },
+          body: ListView(
+            children: [
+              ListTile(
+                title: const Text('Font'),
+                subtitle: Text(s.fontFamily),
+                onTap: () async {
+                  final v = await _pickOption<String>(
+                    context,
+                    'Font',
+                    const [
+                      _Opt('Sans', 'Sans (Default)'),
+                      _Opt('Monospace', 'Monospace'),
+                      _Opt('Serif', 'Serif'),
+                    ],
+                    s.fontFamily,
+                  );
+                  if (v != null) {
+                    controller.updateSettings(s.copyWith(fontFamily: v));
+                  }
+                },
+              ),
+              ListTile(
+                title: const Text('Text size (Editor & Results)'),
+                subtitle: Text('${s.textSize.round()} sp'),
+                onTap: () async {
+                  final v = await _pickOption<double>(
+                    context,
+                    'Text size',
+                    [
+                      for (final sz in [12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0])
+                        _Opt(sz, '${sz.round()} sp')
+                    ],
+                    s.textSize,
+                  );
+                  if (v != null) {
+                    controller.updateSettings(s.copyWith(
+                      textSize: v,
+                      resultTextSize: v,
+                      lineNoTextSize: (v - 1).clamp(11.0, 24.0),
+                      totalTextSize: v,
+                    ));
+                  }
+                },
+              ),
+              SwitchListTile(
+                title: const Text('Bold text while typing'),
+                subtitle: const Text(
+                    'Display typed expressions, notes & results in bold'),
+                value: s.boldEditorText,
+                onChanged: (v) =>
+                    controller.updateSettings(s.copyWith(boldEditorText: v)),
+              ),
+              SwitchListTile(
+                title: const Text('Show line numbers'),
+                value: s.showLineNumbers,
+                onChanged: (v) =>
+                    controller.updateSettings(s.copyWith(showLineNumbers: v)),
+              ),
+              SwitchListTile(
+                title: const Text('Show ruled line'),
+                value: s.showRuledLine,
+                onChanged: (v) =>
+                    controller.updateSettings(s.copyWith(showRuledLine: v)),
+              ),
+              SwitchListTile(
+                title: const Text('Caret Row Highlighting'),
+                value: s.caretRowHighlighting,
+                onChanged: (v) => controller
+                    .updateSettings(s.copyWith(caretRowHighlighting: v)),
+              ),
+              SwitchListTile(
+                title: const Text('Insert Smart Spaces'),
+                value: s.insertSmartSpaces,
+                onChanged: (v) =>
+                    controller.updateSettings(s.copyWith(insertSmartSpaces: v)),
+              ),
+              ListTile(
+                title: const Text('Voice typing language'),
+                subtitle: Text(
+                  VoiceLocaleOption.byLocaleId(s.voiceLocaleId).label,
+                ),
+                onTap: () async {
+                  final v = await _pickOption<String>(
+                    context,
+                    'Voice typing language',
+                    [
+                      for (final opt in VoiceLocaleOption.curated)
+                        _Opt(opt.localeId, '${opt.label} (${opt.shortCode})')
+                    ],
+                    s.voiceLocaleId,
+                  );
+                  if (v != null) {
+                    controller.updateSettings(s.copyWith(voiceLocaleId: v));
+                  }
+                },
+              ),
+              ListTile(
+                key: const Key('settings_whatsapp_default_tile'),
+                title: const Text('Default WhatsApp share'),
+                subtitle: Text(_whatsAppPrefLabel(s.whatsAppSharePreference)),
+                onTap: () async {
+                  final v = await _pickOption<WhatsAppSharePreference>(
+                    context,
+                    'Default WhatsApp Share Format',
+                    const [
+                      _Opt(
+                        WhatsAppSharePreference.image,
+                        'Image (PNG) — Default',
+                      ),
+                      _Opt(
+                        WhatsAppSharePreference.pdf,
+                        'PDF Document',
+                      ),
+                      _Opt(
+                        WhatsAppSharePreference.ask,
+                        'Ask Every Time (Image / PDF / Text)',
+                      ),
+                    ],
+                    s.whatsAppSharePreference,
+                  );
+                  if (v != null) {
+                    controller.updateSettings(
+                      s.copyWith(whatsAppSharePreference: v),
+                    );
+                  }
+                },
+              ),
+            ],
           ),
-          SwitchListTile(
-            title: const Text('Bold text while typing'),
-            subtitle: const Text(
-                'Display typed expressions, notes & results in bold'),
-            value: s.boldEditorText,
-            onChanged: (v) =>
-                controller.updateSettings(s.copyWith(boldEditorText: v)),
-          ),
-          SwitchListTile(
-            title: const Text('Show line numbers'),
-            value: s.showLineNumbers,
-            onChanged: (v) =>
-                controller.updateSettings(s.copyWith(showLineNumbers: v)),
-          ),
-          SwitchListTile(
-            title: const Text('Show ruled line'),
-            value: s.showRuledLine,
-            onChanged: (v) =>
-                controller.updateSettings(s.copyWith(showRuledLine: v)),
-          ),
-          SwitchListTile(
-            title: const Text('Caret Row Highlighting'),
-            value: s.caretRowHighlighting,
-            onChanged: (v) =>
-                controller.updateSettings(s.copyWith(caretRowHighlighting: v)),
-          ),
-          SwitchListTile(
-            title: const Text('Insert Smart Spaces'),
-            value: s.insertSmartSpaces,
-            onChanged: (v) =>
-                controller.updateSettings(s.copyWith(insertSmartSpaces: v)),
-          ),
-          ListTile(
-            title: const Text('Voice typing language'),
-            subtitle: Text(
-              VoiceLocaleOption.byLocaleId(s.voiceLocaleId).label,
-            ),
-            onTap: () async {
-              final v = await _pickOption<String>(
-                context,
-                'Voice typing language',
-                [
-                  for (final opt in VoiceLocaleOption.curated)
-                    _Opt(opt.localeId, '${opt.label} (${opt.shortCode})')
-                ],
-                s.voiceLocaleId,
-              );
-              if (v != null) {
-                controller.updateSettings(s.copyWith(voiceLocaleId: v));
-              }
-            },
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

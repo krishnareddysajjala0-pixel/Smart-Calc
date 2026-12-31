@@ -107,6 +107,16 @@ void main() {
     await tester.pumpAndSettle();
 
     // Navigate to Settings -> Appearance Settings
+    await tester.scrollUntilVisible(
+      find.text('Settings'),
+      180,
+      scrollable: find.descendant(
+        of: find.byKey(const Key('main_navigation_drawer')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.ensureVisible(find.text('Settings'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
     expect(find.text('Application Settings'), findsOneWidget);
@@ -1627,5 +1637,279 @@ void main() {
       find.descendant(of: find.byType(AppBar), matching: redoFinder),
       findsOneWidget,
     );
+  });
+
+  testWidgets('Redesigned left drawer and direct Share to WhatsApp defaults to PNG image',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    const platformChannel = MethodChannel('com.krish.calc/platform');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final sharedImages = <Map<dynamic, dynamic>>[];
+    final sharedTexts = <Map<dynamic, dynamic>>[];
+    messenger.setMockMethodCallHandler(platformChannel, (MethodCall call) async {
+      if (call.method == 'shareAttachmentToWhatsApp') {
+        sharedImages.add((call.arguments as Map).cast<dynamic, dynamic>());
+        return 'whatsapp';
+      }
+      if (call.method == 'shareToWhatsApp') {
+        sharedTexts.add((call.arguments as Map).cast<dynamic, dynamic>());
+        return 'whatsapp';
+      }
+      if (call.method == 'playClickSound') return true;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(platformChannel, null));
+
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const KrishCalcApp());
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField).first, 'Rice 500\nOil 250');
+    await tester.pumpAndSettle();
+
+    // Open left 3-bar drawer -> verify updated section cards & Google Drive shortcut
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('main_navigation_drawer')), findsOneWidget);
+    expect(find.text('QUICK ACTIONS'), findsOneWidget);
+    expect(find.text('LIBRARY & BACKUP'), findsOneWidget);
+    expect(find.text('TOOLS & SETTINGS'), findsOneWidget);
+    expect(find.text('Google Drive Backup'), findsOneWidget);
+    expect(find.text('IMAGE'), findsOneWidget);
+
+    // Tap Share to WhatsApp -> defaults directly to PNG image (not plain text)
+    await tester.ensureVisible(find.text('Share to WhatsApp'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Share to WhatsApp'));
+    await tester.pump();
+    await tester.runAsync(() async {
+      final deadline = DateTime.now().add(const Duration(seconds: 3));
+      while (sharedImages.isEmpty && DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+    });
+    await tester.pumpAndSettle();
+
+    expect(sharedTexts, isEmpty);
+    expect(sharedImages.length, 1);
+    expect(sharedImages.first['mimeType'], 'image/png');
+    expect(sharedImages.first['filename'].toString(), endsWith('.png'));
+    expect((sharedImages.first['bytes'] as Uint8List), isNotEmpty);
+
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('Online Help displays contact mobile number +91 9700836368 at top',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const KrishCalcApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Online Help'),
+      180,
+      scrollable: find.descendant(
+        of: find.byKey(const Key('main_navigation_drawer')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.ensureVisible(find.text('Online Help'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Online Help'));
+    await tester.pumpAndSettle();
+
+    final contactCard = find.byKey(const Key('help_contact_card'));
+    expect(contactCard, findsOneWidget);
+    expect(find.text('+91 9700836368'), findsOneWidget);
+
+    final firstHelpSection = find.text('Basic Calculations & Mixed Text');
+    expect(firstHelpSection, findsOneWidget);
+    expect(
+      tester.getTopLeft(contactCard).dy <
+          tester.getTopLeft(firstHelpSection).dy,
+      isTrue,
+    );
+
+    await tester.tap(find.byIcon(Icons.copy_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('Copied support number +91 9700836368'), findsOneWidget);
+  });
+
+  testWidgets(
+      'How to Use App, Templates, Clear Sheet with Undo, Folder Total, Duplicate & WhatsApp format preference',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    const platformChannel = MethodChannel('com.krish.calc/platform');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final sentAttachments = <Map<dynamic, dynamic>>[];
+    messenger.setMockMethodCallHandler(platformChannel, (MethodCall call) async {
+      if (call.method == 'shareAttachmentToWhatsApp') {
+        sentAttachments.add((call.arguments as Map).cast<dynamic, dynamic>());
+        return 'whatsapp';
+      }
+      if (call.method == 'playClickSound') return true;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(platformChannel, null));
+
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const KrishCalcApp());
+    await tester.pumpAndSettle();
+
+    // 1. Open Left Drawer -> How to Use App -> shows all features + support +91 9700836368 + sample loader
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('How to Use App'),
+      180,
+      scrollable: find.descendant(
+        of: find.byKey(const Key('main_navigation_drawer')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.ensureVisible(find.text('How to Use App'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('How to Use App'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('how_to_use_contact_card')), findsOneWidget);
+    expect(find.text('+91 9700836368'), findsOneWidget);
+    expect(find.text('Type Notes & Numbers Together (Live Total)'), findsOneWidget);
+    await tester.ensureVisible(
+      find.byKey(const Key('how_to_use_try_sample_btn')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('how_to_use_try_sample_btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('Total: ₹1,031'), findsOneWidget);
+
+    // 2. Templates sheet from Left Drawer loads Shop Bill with 18% GST cleanly
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Templates'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Templates'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('templates_picker_sheet')), findsOneWidget);
+    await tester.tap(find.text('Shop Bill with 18% GST'));
+    await tester.pumpAndSettle();
+    expect(find.text('Total: ₹2,006'), findsOneWidget);
+
+    // 3. Clear Sheet with confirmation & Undo restore
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Clear Sheet'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Clear Sheet'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('clear_sheet_confirm_dialog')), findsOneWidget);
+    await tester.tap(find.text('CLEAR'));
+    await tester.pumpAndSettle();
+    expect(find.text('Total: ₹0'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('toolbar_undo_btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('Total: ₹2,006'), findsOneWidget);
+
+    // 4. Save file -> verify Combined Folder Total & Duplicate in Saved Files
+    await tester.tap(find.byTooltip('Save / Files'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      ),
+      'GST Bill 1',
+    );
+    await tester.tap(find.text('SAVE'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Save / Files'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('BROWSE FILES'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('files_folder_total_banner')), findsOneWidget);
+    expect(find.textContaining('₹2,006'), findsWidgets);
+
+    await tester.tap(find.byIcon(Icons.more_vert).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Duplicate'));
+    await tester.pumpAndSettle();
+    expect(find.text('GST Bill 1 (Copy)'), findsOneWidget);
+    expect(find.textContaining('₹4,012'), findsOneWidget);
+
+    // 5. Switch Default WhatsApp Share to PDF in Editor Settings & verify PDF sent directly
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Editor Settings'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('settings_whatsapp_default_tile')),
+      180,
+    );
+    await tester.tap(find.byKey(const Key('settings_whatsapp_default_tile')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('PDF Document'));
+    await tester.pumpAndSettle();
+    expect(find.text('PDF Document'), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Share to WhatsApp'));
+    await tester.pumpAndSettle();
+    expect(find.text('PDF'), findsOneWidget);
+    await tester.tap(find.text('Share to WhatsApp'));
+    await tester.pump();
+    await tester.runAsync(() async {
+      final deadline = DateTime.now().add(const Duration(seconds: 3));
+      while (sentAttachments.isEmpty && DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+    });
+    await tester.pumpAndSettle();
+
+    expect(sentAttachments.length, 1);
+    expect(sentAttachments.first['mimeType'], 'application/pdf');
+    expect(sentAttachments.first['filename'].toString(), endsWith('.pdf'));
+
+    debugDefaultTargetPlatformOverride = null;
   });
 }
