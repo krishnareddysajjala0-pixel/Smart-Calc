@@ -301,14 +301,18 @@ class GoogleSignInDriveAuthProvider implements DriveAuthProvider {
       if (kIsWeb && clientId.isEmpty) return null;
       await _ensureInitialized(customClientId);
       if (GoogleSignIn.instance.supportsAuthenticate()) {
-        final attempt = GoogleSignIn.instance.attemptLightweightAuthentication();
-        final acc = attempt == null ? null : await attempt;
-        if (acc == null) return null;
-        _account = acc;
-        return DriveAccountSession(
-          email: acc.email,
-          displayName: acc.displayName,
-        );
+        try {
+          final attempt =
+              GoogleSignIn.instance.attemptLightweightAuthentication();
+          final acc = attempt == null ? null : await attempt;
+          if (acc != null) {
+            _account = acc;
+            return DriveAccountSession(
+              email: acc.email,
+              displayName: acc.displayName,
+            );
+          }
+        } catch (_) {}
       }
       final silentAuthz = await GoogleSignIn.instance.authorizationClient
           .authorizationForScopes(const [GoogleDriveConfig.driveFileScope]);
@@ -343,11 +347,30 @@ class GoogleSignInDriveAuthProvider implements DriveAuthProvider {
     try {
       await _ensureInitialized(customClientId);
       if (GoogleSignIn.instance.supportsAuthenticate()) {
-        stage = 'account sign-in';
-        final acc = await GoogleSignIn.instance.authenticate(
-          scopeHint: const [GoogleDriveConfig.driveFileScope],
-        );
-        _account = acc;
+        GoogleSignInAccount? acc;
+        try {
+          stage = 'account sign-in';
+          acc = await GoogleSignIn.instance.authenticate(
+            scopeHint: const [GoogleDriveConfig.driveFileScope],
+          );
+          _account = acc;
+        } on GoogleSignInException catch (e) {
+          if (e.code == GoogleSignInExceptionCode.clientConfigurationError) {
+            rethrow;
+          }
+          // Fallback to direct Play Services scope authorization when
+          // Credential Manager fails/cancels after account selection.
+          stage = 'Google Drive authorization';
+          final fallbackAuthz = await GoogleSignIn.instance.authorizationClient
+              .authorizeScopes(const [GoogleDriveConfig.driveFileScope]);
+          _cachedToken = fallbackAuthz.accessToken;
+          _cachedTokenAt = DateTime.now();
+          final profile = await _fetchDriveProfile(fallbackAuthz.accessToken);
+          return profile ??
+              const DriveAccountSession(
+                email: 'Google Drive Connected',
+              );
+        }
         stage = 'Google Drive permission';
         final authz = await acc.authorizationClient.authorizationForScopes(
               const [GoogleDriveConfig.driveFileScope],
@@ -381,49 +404,58 @@ class GoogleSignInDriveAuthProvider implements DriveAuthProvider {
             email: 'Google Drive Connected',
           );
     } on GoogleSignInException catch (e) {
-      final desc = (e.description ?? '').trim();
-      final details = (e.details ?? '').toString().trim();
-      final isAndroidNative =
-          !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
-      if (e.code == GoogleSignInExceptionCode.canceled ||
-          e.code == GoogleSignInExceptionCode.interrupted) {
-        if (isAndroidNative) {
-          final sha1 = await _getAndroidSigningSha1();
-          final reason = desc.isNotEmpty
-              ? desc
-              : (details.isNotEmpty ? details : e.code.name);
-          final shaInfo = sha1 != null ? ' Installed SHA-1: $sha1.' : '';
-          throw DriveAuthException(
-            'Google Sign-In did not complete during $stage ($reason). '
-            'Make sure your Gmail is allowed in Test Users (or app is published) and SHA-1 matches Google Cloud.$shaInfo',
-            userCanceled: false,
-          );
-        }
-        throw const DriveAuthException(
-          'Google sign-in was canceled.',
-          userCanceled: true,
-        );
-      }
-      if (e.code == GoogleSignInExceptionCode.uiUnavailable) {
-        throw const DriveAuthException(
-          'Google Sign-In popup could not open. Please allow pop-ups for this site and tap Connect Google Drive again.',
-        );
-      }
-      final sha1 = isAndroidNative ? await _getAndroidSigningSha1() : null;
-      final shaInfo = sha1 != null ? ' (Installed SHA-1: $sha1)' : '';
-      if (e.code == GoogleSignInExceptionCode.clientConfigurationError) {
-        throw DriveAuthException(
-          'Google OAuth Client ID setup issue during $stage (${desc.isNotEmpty ? desc : e.code.name})$shaInfo.',
-          isConfigError: true,
-        );
-      }
-      throw DriveAuthException(
-        'Google Sign-In failed during $stage: ${desc.isNotEmpty ? desc : e.code.name}$shaInfo',
-      );
+      throw await _toDriveAuthException(e, stage: stage);
     } catch (e) {
       if (e is DriveAuthException) rethrow;
       throw DriveAuthException('Unable to connect Google Drive ($stage): $e');
     }
+  }
+
+  /// Converts platform [GoogleSignInException]s into actionable [DriveAuthException]s
+  /// with stage context and installed Android SHA-1 diagnostics.
+  Future<DriveAuthException> _toDriveAuthException(
+    GoogleSignInException e, {
+    required String stage,
+  }) async {
+    final desc = (e.description ?? '').trim();
+    final details = (e.details ?? '').toString().trim();
+    final isAndroidNative =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    if (e.code == GoogleSignInExceptionCode.canceled ||
+        e.code == GoogleSignInExceptionCode.interrupted) {
+      if (isAndroidNative) {
+        final sha1 = await _getAndroidSigningSha1();
+        final reason = desc.isNotEmpty
+            ? desc
+            : (details.isNotEmpty ? details : e.code.name);
+        final shaInfo = sha1 != null ? ' Installed SHA-1: $sha1.' : '';
+        return DriveAuthException(
+          'Google Sign-In did not complete during $stage ($reason). '
+          'Verify SHA-1 matches Google Cloud and Google Drive permission is allowed.$shaInfo',
+          userCanceled: false,
+        );
+      }
+      return const DriveAuthException(
+        'Google sign-in was canceled.',
+        userCanceled: true,
+      );
+    }
+    if (e.code == GoogleSignInExceptionCode.uiUnavailable) {
+      return const DriveAuthException(
+        'Google Sign-In popup could not open. Please allow pop-ups for this site and tap Connect Google Drive again.',
+      );
+    }
+    final sha1 = isAndroidNative ? await _getAndroidSigningSha1() : null;
+    final shaInfo = sha1 != null ? ' (Installed SHA-1: $sha1)' : '';
+    if (e.code == GoogleSignInExceptionCode.clientConfigurationError) {
+      return DriveAuthException(
+        'Google OAuth Client ID setup issue during $stage (${desc.isNotEmpty ? desc : e.code.name})$shaInfo.',
+        isConfigError: true,
+      );
+    }
+    return DriveAuthException(
+      'Google Sign-In failed during $stage: ${desc.isNotEmpty ? desc : e.code.name}$shaInfo',
+    );
   }
 
   Future<DriveAccountSession?> _fetchDriveProfile(String token) async {
@@ -478,41 +510,68 @@ class GoogleSignInDriveAuthProvider implements DriveAuthProvider {
       return null;
     }
 
-    if (GoogleSignIn.instance.supportsAuthenticate()) {
-      if (_account == null) {
-        final attempt = GoogleSignIn.instance.attemptLightweightAuthentication();
-        _account = attempt == null ? null : await attempt;
+    if (_restoreFuture != null) {
+      try {
+        await _restoreFuture;
+      } catch (_) {}
+    }
+
+    var stage = 'Drive token refresh';
+    try {
+      if (GoogleSignIn.instance.supportsAuthenticate()) {
+        if (_account == null) {
+          try {
+            final attempt =
+                GoogleSignIn.instance.attemptLightweightAuthentication();
+            _account = attempt == null ? null : await attempt;
+          } catch (_) {}
+        }
+        if (_account == null && interactive) {
+          try {
+            stage = 'account sign-in';
+            _account = await GoogleSignIn.instance.authenticate(
+              scopeHint: const [GoogleDriveConfig.driveFileScope],
+            );
+          } on GoogleSignInException catch (e) {
+            if (e.code == GoogleSignInExceptionCode.clientConfigurationError) {
+              rethrow;
+            }
+          }
+        }
+        if (_account != null) {
+          stage = 'Drive permission';
+          var authz =
+              await _account!.authorizationClient.authorizationForScopes(
+            const [GoogleDriveConfig.driveFileScope],
+          );
+          if (authz == null && interactive) {
+            authz = await _account!.authorizationClient.authorizeScopes(
+              const [GoogleDriveConfig.driveFileScope],
+            );
+          }
+          if (authz != null) {
+            _cachedToken = authz.accessToken;
+            _cachedTokenAt = DateTime.now();
+            return _cachedToken;
+          }
+        }
       }
-      if (_account == null && interactive) {
-        _account = await GoogleSignIn.instance.authenticate(
-          scopeHint: const [GoogleDriveConfig.driveFileScope],
-        );
-      }
-      if (_account == null) return null;
-      var authz = await _account!.authorizationClient.authorizationForScopes(
-        const [GoogleDriveConfig.driveFileScope],
-      );
+
+      stage = 'Google Drive authorization';
+      var authz = await GoogleSignIn.instance.authorizationClient
+          .authorizationForScopes(const [GoogleDriveConfig.driveFileScope]);
       if (authz == null && interactive) {
-        authz = await _account!.authorizationClient.authorizeScopes(
-          const [GoogleDriveConfig.driveFileScope],
-        );
+        authz = await GoogleSignIn.instance.authorizationClient
+            .authorizeScopes(const [GoogleDriveConfig.driveFileScope]);
       }
       if (authz == null) return null;
       _cachedToken = authz.accessToken;
       _cachedTokenAt = DateTime.now();
       return _cachedToken;
+    } on GoogleSignInException catch (e) {
+      if (!interactive) return null;
+      throw await _toDriveAuthException(e, stage: stage);
     }
-
-    var authz = await GoogleSignIn.instance.authorizationClient
-        .authorizationForScopes(const [GoogleDriveConfig.driveFileScope]);
-    if (authz == null && interactive) {
-      authz = await GoogleSignIn.instance.authorizationClient
-          .authorizeScopes(const [GoogleDriveConfig.driveFileScope]);
-    }
-    if (authz == null) return null;
-    _cachedToken = authz.accessToken;
-    _cachedTokenAt = DateTime.now();
-    return _cachedToken;
   }
 
   @override
